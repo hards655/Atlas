@@ -46,7 +46,20 @@ jobs:
           sdkmanager --version
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
       - name: Build APK and unsigned AAB
-        run: gradle --no-daemon :app:assembleDebug :app:bundleRelease
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --stacktrace :app:assembleDebug :app:bundleRelease 2>&1 | tee "$RUNNER_TEMP/atlas-gradle.log"; then
+              exit 0
+            fi
+            if ! grep -Eiq 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Connect timed out' "$RUNNER_TEMP/atlas-gradle.log"; then
+              exit 1
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Temporary dependency download failure; retrying."
+            sleep "$((30 * attempt))"
+          done
+          exit 1
       - name: Verify packaged game matches standalone HTML
         run: |
           unzip -p app/build/outputs/apk/debug/app-debug.apk assets/index.html > /tmp/atlas-verified.html
