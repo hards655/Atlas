@@ -21,6 +21,12 @@ class WorldArt(val context:Context){
     lateinit var worlds:JSONObject
     val sprites=mutableMapOf<String,Bitmap>()
     val halls=mutableListOf<Bitmap>()
+    lateinit var reference:JSONObject
+    private val atlasCache=object:android.util.LruCache<String,Bitmap>(10){}
+    fun atlas(name:String):Bitmap {atlasCache.get(name)?.let{return it};val b=context.assets.open(name+".png").use{BitmapFactory.decodeStream(it)}?:error("Missing skin "+name);atlasCache.put(name,b);return b}
+    fun label(key:String,lang:Int):String=reference.getJSONObject("dict").optJSONArray(key)?.optString(lang,key)?:key
+    fun levelLabel(d:Level,lang:Int):String=if(d.number<=9)reference.getJSONArray("names").getJSONArray(d.number-1).getString(lang) else reference.getJSONObject("families").getJSONArray(d.family).getString(lang)+" · "+d.number.toString().padStart(3,'0')
+    fun levelTip(d:Level,lang:Int):String=if(d.number<=9)reference.getJSONArray("tips").getJSONArray(d.number-1).getString(lang)else reference.getJSONObject("familyTips").getJSONArray(d.family).getString(lang)
     fun load(progress:(Int)->Unit){
         val raw=context.assets.open("integrity.json").use{it.readBytes()}
         check(sha(raw)==BuildConfig.ASSET_MANIFEST_SHA){"Invalid game assets"}
@@ -30,7 +36,8 @@ class WorldArt(val context:Context){
             val data=context.assets.open(file).use{it.readBytes()}
             check(sha(data)==manifest.getString(file)){"Damaged asset: "+file}
             if(file=="worlds.json")worlds=JSONObject(data.toString(Charsets.UTF_8))
-            if(file.endsWith(".png"))sprites[file.removeSuffix(".png")]=BitmapFactory.decodeByteArray(data,0,data.size)?:error("Invalid sprite")
+            if(file=="reference-text.json")reference=JSONObject(data.toString(Charsets.UTF_8))
+            if(file.endsWith(".png")&&!file.startsWith("ref-"))sprites[file.removeSuffix(".png")]=BitmapFactory.decodeByteArray(data,0,data.size)?:error("Invalid sprite")
             progress(++n*25/files.size)
         }
         for(i in 0..19){

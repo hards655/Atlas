@@ -179,7 +179,7 @@ class Engine(val level:Level,val mode:GameMode=GameMode.CAMPAIGN) {
     fun solid(p:Cell)=level.tile(p)=='#'||level.tile(p)=='D'&&!key
     private fun stop(){vx=0.0;vy=0.0;goal=null;waiting=null}
     fun brake(){stop();refreshHint()}
-    fun rotate(p:Cell){if(p in mirrors){mirrors[p]=(mirrors.getValue(p)+45)%180;event="mirror";refreshHint()}}
+    fun rotate(p:Cell,delta:Int=45){if(p in mirrors){mirrors[p]=(mirrors.getValue(p)+delta+180)%180;event="mirror";refreshHint()}}
     fun toggleBarrier(p:Cell){if(p in barriers){barriers.remove(p);refreshHint();return};if(barriers.size<3&&level.tile(p)=='.'&&p.center().distance(position)>.72){barriers.add(p);refreshHint()}}
     fun laserOn(p:Cell,t:Double=time):Boolean{val period=level.laserPeriod;return (t+if(level.tile(p)=='l')period/2 else 0.0)%period<period/2}
     fun pulseOn(p:Cell,t:Double=time)=(t+p.x*.17+p.y*.13)%3.2<1.45
