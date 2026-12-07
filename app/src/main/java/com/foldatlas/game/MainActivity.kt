@@ -14,15 +14,18 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayInputStream
+import java.security.MessageDigest
 
 @Suppress("DEPRECATION")
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private val host = "atlas.local"
     private val entry = "https://atlas.local/index.html"
+    @Volatile private var verifiedGame: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WebView.setWebContentsDebuggingEnabled(false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 28) {
             window.attributes = window.attributes.apply {
@@ -40,6 +43,10 @@ class MainActivity : Activity() {
                 domStorageEnabled = true
                 allowFileAccess = false
                 allowContentAccess = false
+                allowFileAccessFromFileURLs = false
+                allowUniversalAccessFromFileURLs = false
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(false)
                 mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 mediaPlaybackRequiresUserGesture = true
                 setSupportZoom(false)
@@ -50,7 +57,8 @@ class MainActivity : Activity() {
                 ): WebResourceResponse? {
                     val uri = request.url
                     if (uri.scheme == "https" && uri.host == host && uri.path == "/index.html") {
-                        return WebResourceResponse("text/html", "UTF-8", assets.open("index.html"))
+                        val bytes = verifiedGame ?: return WebResourceResponse("text/plain", "UTF-8", 503, "Unavailable", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                        return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(bytes))
                     }
                     if (uri.scheme == "data" || uri.scheme == "blob") return null
                     return WebResourceResponse(
@@ -67,7 +75,25 @@ class MainActivity : Activity() {
         }
         setContentView(web)
         immersive()
-        web.loadUrl(entry)
+        // Verify the actual packaged bytes before executing any game code.
+        Thread {
+            val bytes = runCatching { assets.open("index.html").use { it.readBytes() } }.getOrNull()
+            val hash = bytes?.let { MessageDigest.getInstance("SHA-256").digest(it).joinToString("") { b -> "%02x".format(b.toInt() and 0xff) } }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    if (bytes == null || hash != BuildConfig.GAME_SHA256) {
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Fold Atlas")
+                            .setMessage("The game file is damaged. Reinstall the official application.")
+                            .setCancelable(false)
+                            .setPositiveButton(android.R.string.ok) { _, _ -> finish() }.show()
+                    } else {
+                        verifiedGame = bytes
+                        web.loadUrl(entry)
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun immersive() {
@@ -142,6 +168,7 @@ class MainActivity : Activity() {
         if (::web.isInitialized) {
             (web.parent as? android.view.ViewGroup)?.removeView(web)
             web.destroy()
+            verifiedGame = null
         }
         super.onDestroy()
     }

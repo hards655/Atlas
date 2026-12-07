@@ -1,0 +1,9 @@
+{
+  "name": "fold-atlas-build",
+  "private": true,
+  "version": "1.0.14",
+  "devDependencies": {
+    "terser": "5.39.0",
+    "playwright-core": "1.51.1"
+  }
+}

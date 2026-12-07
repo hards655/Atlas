@@ -4,7 +4,7 @@
         android:label="Fold Atlas"
         android:icon="@drawable/ic_atlas"
         android:theme="@android:style/Theme.Material.NoActionBar"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="false">
