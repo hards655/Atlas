@@ -115,7 +115,7 @@ const words={
  portal:['Aim at the portal entrance; continue from its paired exit.','Цільтесь у вхід порталу; продовжуйте від парного виходу.','Цельтесь во вход портала; продолжайте от парного выхода.','瞄准传送门入口，从配对出口继续。'],
  horizontal:['Rotate the marked mirror horizontal, then aim beyond it.','Поверніть позначене дзеркало горизонтально й цільтесь за нього.','Поверните отмеченное зеркало горизонтально и цельтесь за него.','将标记的镜子转为水平，再瞄准其后方。'],
  vertical:['Rotate the marked mirror vertical, then aim beyond it.','Поверніть позначене дзеркало вертикально й цільтесь за нього.','Поверните отмеченное зеркало вертикально и цельтесь за него.','将标记的镜子转为垂直，再瞄准其后方。'],
- timed:['Wait until the hazard is off or the guard has moved away, then cross.','Дочекайтеся вимкнення пастки або відходу варти, тоді рухайтеся.','Дождитесь отключения ловушки или ухода стража, затем двигайтесь.','等待陷阱关闭或守卫离开后通过。'],
+ timed:['Tap the highlighted landing cell to cross when it is safe.','Натисніть виділену клітину за пасткою; сфера дочекається безпечного проходу.','Нажмите выделенную клетку за ловушкой: сфера дождётся безопасного прохода.','点击高亮的落点，光球会等待安全通行。'],
  key:['Collect the key to open the gates.','Зберіть ключ, щоб відкрити брами.','Соберите ключ, чтобы открыть врата.','收集钥匙以打开大门。'],
  blocked:['No safe route from here. Remove your barriers or restart the chamber.','Звідси немає безпечного шляху. Приберіть бар’єри або перезапустіть зал.','Отсюда нет безопасного пути. Уберите барьеры или перезапустите зал.','此处没有安全路线。移除障碍物或重启关卡。']
 };
@@ -152,5 +152,9 @@ aim=function(x,y){const g=game,e=g.hint&&g.hintPlan?.edges[0];g.waitingMove=null
 const timedStep=step;
 step=function(dt){const g=game,w=g.waitingMove;if(w){if(g.time-w.since>8){g.waitingMove=null;toast(phrase('blocked'))}else if(safeTravel(w.x,w.y)){g.waitingMove=null;oldAim(w.x,w.y)}}timedStep(dt)};
 
+
+if(typeof rotate==='function'){const oldRotate=rotate;rotate=function(delta){const wasHint=!!game.hint;oldRotate(delta);if(wasHint)game.hint=findPath()}}
+if(typeof render==='function'){const oldRender=render;render=function(){oldRender();const e=game.hint&&game.hintPlan?.edges[0];if(!e||game.status!=='playing')return;const [x,y]=xy(e.aim);ctx.save();ctx.setTransform(scale,0,0,scale,0,0);ctx.globalAlpha=.9;ctx.strokeStyle='#fff1af';ctx.lineWidth=.045;ctx.beginPath();ctx.arc(x+.5,y+.5,.36+.035*Math.sin(T*5),0,Math.PI*2);ctx.stroke();if(e.mirror){const [a,b]=xy(e.mirror);ctx.strokeStyle='#86eaff';ctx.strokeRect(a+.14,b+.14,.72,.72)}ctx.restore()}}
+if(typeof TUTORIALS!=='undefined'){const extra=[' Charge runes also restore energy for nearby prisms.',' Руни заряду також відновлюють енергію для сусідніх призм.',' Руны заряда также восстанавливают энергию для соседних призм.',' 充能符文也能为附近的棱镜恢复能量。'];for(const i of [1,6,7,8])if(Array.isArray(TUTORIALS[i]))TUTORIALS[i]=TUTORIALS[i].map((s,j)=>s+extra[j])}
 globalThis.ATLAS_V12={routes,repairGenerated,safeTravel,audit:globalThis.ATLAS_V12_AUDIT};
 })();

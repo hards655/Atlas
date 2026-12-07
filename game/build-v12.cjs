@@ -1,0 +1,11 @@
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm');
+const dir=path.join(__dirname,'v11'),parts=fs.readdirSync(dir).filter(p=>p.endsWith('.txt')).sort();
+if(parts.length!==15)throw Error('Expected 15 original parts');
+const bytes=Buffer.concat(parts.map(p=>fs.readFileSync(path.join(dir,p))));
+const hash=crypto.createHash('sha256').update(bytes).digest('hex');
+if(hash!=='e875cd0d9a7087e6dadfc4f2e562fe9ba51e04dcf9d5d2d52230fe33e35b8b9e')throw Error('Original checksum mismatch: '+hash);
+const source=bytes.toString('utf8'),patch=fs.readFileSync(path.join(__dirname,'fair-play-v12.js'),'utf8');
+if(!source.endsWith('</body></html>')||/<\/script/i.test(patch))throw Error('Invalid insertion point');
+const html=source.slice(0,-14)+'<script>\n'+patch+'\n</script></body></html>';
+for(const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);
+const out=path.join(__dirname,'../dist/Fold_Atlas_Aether_1000_v12_Fix.html');fs.mkdirSync(path.dirname(out),{recursive:true});fs.writeFileSync(out,html);console.log(out,Buffer.byteLength(html),'bytes');
