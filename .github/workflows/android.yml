@@ -1,0 +1,34 @@
+name: Android APK and AAB
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android SDK platform
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Build APK and unsigned AAB
+        run: gradle --no-daemon :app:assembleDebug :app:bundleRelease
+      - name: Verify packaged game
+        run: |
+          unzip -p app/build/outputs/apk/debug/app-debug.apk assets/index.html > /tmp/atlas-verified.html
+          echo 'e875cd0d9a7087e6dadfc4f2e562fe9ba51e04dcf9d5d2d52230fe33e35b8b9e  /tmp/atlas-verified.html' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fold-Atlas-Android-v11
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
