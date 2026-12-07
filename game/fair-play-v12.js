@@ -24,7 +24,7 @@ function patrols(def,g,reserved,generated=false){
   const choices=[];for(const [x,y] of points(g,'.')){if((!generated&&reserved.has(id(x,y)))||taken.has(id(x,y)))continue;for(const [dx,dy] of [[1,0],[0,1]]){const a=x+dx,b=y+dy,k=id(a,b);if(g[b]?.[a]==='.'&&(generated||!reserved.has(k))&&!taken.has(k))choices.push([[x,y],[a,b]])}}
   // Stay close to original patrol where possible, away from mandatory routes.
   choices.sort((a,b)=>{const dist=p=>Math.abs(p[0][0]-old.path[0][0])+Math.abs(p[0][1]-old.path[0][1]);return dist(a)-dist(b)});
-  const chosen=choices.find(path=>canUse(path.map(p=>id(...p))));if(chosen){const path=chosen;path.forEach(p=>taken.add(id(...p)));out.push({path,speed:Math.min(old.speed,1.65),rest:.65,offset:serial++*.41});audit.patrolMoved++}else audit.patrolRemoved++;
+  const chosen=choices.find(path=>canUse(path.map(p=>id(...p))));if(chosen){const path=chosen;path.forEach(p=>taken.add(id(...p)));out.push({path,speed:Math.min(old.speed,1.65),rest:.65,offset:serial++*.41});audit.patrolMoved++}else{let cells=points(g,'.').filter(p=>!taken.has(id(...p))&&canUse([id(...p)]));if(!cells.length&&generated){cells=points(g,'#').filter(([x,y])=>dirs.some(([a,b])=>safeChars.includes(g[y+b]?.[x+a]||'!')));if(cells.length){const [x,y]=cells[0];g[y][x]='.';audit.carved++}}if(cells.length){const [x,y]=cells[0];taken.add(id(x,y));out.push({path:[[x-.12,y],[x+.12,y]],speed:.6,rest:.65,offset:serial++*.41});audit.patrolMoved++}else audit.patrolRemoved++}
  }def.sentinels=out;
 }
 function addCharge(g,def){
@@ -37,12 +37,12 @@ function addCharge(g,def){
 function repairGenerated(def,i){
  const g=rows(def),spawn=points(g,'S')[0],original=def.map,protectedCells=new Set([id(...spawn)]);
  // Mandatory route: never requires a trap, timed tile, mirror or teleport. Those mechanics remain as optional shortcuts.
- const tree=shortest(g,spawn,(c)=>safeChars.includes(c)?1:c==='#'?180:c==='D'?20:isDigit(c)?75:isMirror(c)?28:15);
+ const tree=shortest(g,spawn,(c)=>safeChars.includes(c)?1:c==='#'?1320:c==='D'?1040:isDigit(c)?1170:isMirror(c)?1100:1000);
  for(const [x,y] of points(g,'*oCKA')){const p=trace(tree,id(x,y));if(!p)throw Error('Unreachable objective '+(i+1));p.forEach(k=>protectedCells.add(k))}
  for(const k of protectedCells){const [x,y]=xy(k),c=g[y][x];if(safeChars.includes(c))continue;
   if(c==='#'){g[y][x]='.';audit.carved++;continue}
   // Relocate rather than delete an obstacle. Never overwrite collectibles or another mechanism.
-  const spare=points(g,'.').filter(p=>!protectedCells.has(id(...p)));
+  let spare=points(g,'.').filter(p=>!protectedCells.has(id(...p)));if(!spare.length){spare=points(g,'#').filter(([a,b])=>!protectedCells.has(id(a,b))&&dirs.some(([dx,dy])=>safeChars.includes(g[b+dy]?.[a+dx]||'!')));if(spare.length)audit.carved++}
   spare.sort((a,b)=>Math.abs(a[0]-x)+Math.abs(a[1]-y)-Math.abs(b[0]-x)-Math.abs(b[1]-y));
   if(spare.length){const [a,b]=spare[0];g[b][a]=c;audit.relocated++}else if(isDigit(c)){for(const [a,b] of points(g,c))g[b][a]='.';audit.removed++}else audit.removed++;
   g[y][x]='.';
@@ -96,9 +96,10 @@ function routes(L,b,barriers,allowTimed){
  for(let j=0;j<q.length;j++){let best=j;for(let z=j+1;z<q.length;z++)if(d.get(q[z])<d.get(q[best]))best=z;[q[j],q[best]]=[q[best],q[j]];const k=q[j],[x,y]=xy(k);
   for(const [dx,dy] of dirs){let a=x+dx,c=y+dy;if(!pass(a,c))continue;let entry=id(a,c),m=mirrors.get(entry),path=[entry],kind='move',cost=1,angle;
    if(m){angle=dy?90:0;a+=dx;c+=dy;if(!pass(a,c)||mirrors.has(id(a,c)))continue;path.push(id(a,c));cost=12;kind='mirror'}
+   if(path.some(timed)&&allowTimed){while(timed(id(a,c))){a+=dx;c+=dy;if(!pass(a,c)||mirrors.has(id(a,c))||ports.has(id(a,c))){a=-1;break}path.push(id(a,c))}if(a<0)continue;cost+=path.length;kind='timed'}
    let end=id(a,c),p=ports.get(end);
    if(p){end=id(p.tx,p.ty);if(!pass(p.tx,p.ty))continue;path.push(end);cost+=15;kind='portal'}
-   if(path.some(timed)){if(!allowTimed)continue;cost+=12;kind=kind==='mirror'?'mirrorTimed':'timed'}
+   if(path.some(timed)){if(!allowTimed||p)continue;cost+=12;kind=m?'mirrorTimed':'timed'}
    // Gravity and drain cells are less desirable but remain usable.
    if(path.some(k=>['G','V'].includes(special.get(k)?.type)))cost+=3;
    if(end===k)continue;const v=d.get(k)+cost,old=d.get(end);if(old===undefined||v<old){d.set(end,v);prev.set(end,{from:k,path,kind,angle,mirror:m&&entry,aim:p?id(p.x,p.y):id(a,c)});if(old===undefined)q.push(end)}
@@ -108,6 +109,7 @@ function routes(L,b,barriers,allowTimed){
  return {route,guards};
 }
 const words={
+ waiting:['Waiting for a safe crossing…','Очікування безпечного проходу…','Ожидание безопасного прохода…','等待安全通行…'],
  move:['Follow the highlighted route.','Рухайтеся виділеним маршрутом.','Следуйте выделенному маршруту.','沿高亮路线移动。'],
  charge:['First recharge at the blue rune, then collect the prism.','Спочатку зарядіться на синій руні, потім зберіть призму.','Сначала зарядитесь на синей руне, затем соберите призму.','先在蓝色符文充能，再收集棱镜。'],
  portal:['Aim at the portal entrance; continue from its paired exit.','Цільтесь у вхід порталу; продовжуйте від парного виходу.','Цельтесь во вход портала; продолжайте от парного выхода.','瞄准传送门入口，从配对出口继续。'],
@@ -134,5 +136,21 @@ findPath=function(){
  }return null;
 };
 hint=function(){if(game.status!=='playing')return;stopBall();game.hint=findPath();if(!game.hint){toast(phrase('blocked'));return}setMode('aim');const p=game.hintPlan,e=p?.edges[0];let k=p?.type||'move';if(e?.kind==='mirror'||e?.kind==='mirrorTimed')k=e.angle===90?'vertical':'horizontal';else if(e?.kind==='portal')k='portal';else if(e?.kind==='timed')k='timed';toast(phrase(k))};
-globalThis.ATLAS_V12={routes,repairGenerated,audit:globalThis.ATLAS_V12_AUDIT};
+
+// Hint-assisted crossings wait for a real safe window only after the player taps the suggested destination.
+function guardAt(s,time){const travel=s.total/s.speed,rest=s.rest||.55,cycle=s.loop?travel+rest:2*(travel+rest),t=((time+s.offset)%cycle+cycle)%cycle;let d;if(s.loop)d=Math.min(t,travel)*s.speed;else if(t<travel)d=t*s.speed;else if(t<travel+rest)d=s.total;else if(t<2*travel+rest)d=s.total-(t-travel-rest)*s.speed;else d=0;for(const sg of s.segs){if(d<=sg.len+1e-8){const f=clamp(d/sg.len,0,1);return{x:sg.a.x+(sg.b.x-sg.a.x)*f,y:sg.a.y+(sg.b.y-sg.a.y)*f}}d-=sg.len}return{x:s.x,y:s.y}}
+function safeTravel(x,y){const g=game,b=g.ball,L=g.L;if(g.runMode==='zen')return true;const dx=x-b.x,dy=y-b.y,len=Math.hypot(dx,dy),dur=len/SPEED;if(len<.001)return true;let elapsed=0;for(let f=0;f<=1.00001;f+=1/Math.max(1,Math.ceil(dur/.012))){const px=b.x+dx*f,py=b.y+dy*f,p={x:px,y:py},time=g.time+elapsed;
+ if(L.lasers.some(l=>{const P=g.def.laserPeriod||3,h=P/2,t=(time+(l.phase?h:0))%P;return (t<h+.025||t>P-.025)&&(l.orient==='v'?Math.floor(py)===l.y&&Math.abs(px-l.x-.5)<R+.07:Math.floor(px)===l.x&&Math.abs(py-l.y-.5)<R+.07)}))return false;
+ if(L.specials.some(q=>(q.type==='P'&&((time+q.x*.17+q.y*.13)%3.2)<1.5||q.type==='B'&&q.state===2)&&dist(p,{x:q.x+.5,y:q.y+.5})<R+.29))return false;
+ if(L.traps.some(q=>dist(p,{x:q.x+.5,y:q.y+.5})<R+.31))return false;
+ if(L.sentinels.some(s=>dist(p,guardAt(s,time))<R+.29))return false;
+ elapsed+=(dur/Math.max(1,Math.ceil(dur/.012)))/(L.specials.some(q=>q.type==='F'&&Math.floor(px)===q.x&&Math.floor(py)===q.y)?.48:1)
+ }return true}
+const oldAim=aim,oldStop=stopBall;
+stopBall=function(){if(game)game.waitingMove=null;return oldStop()};
+aim=function(x,y){const g=game,e=g.hint&&g.hintPlan?.edges[0];g.waitingMove=null;if(e&&['timed','mirrorTimed'].includes(e.kind)&&e.aim===id(Math.floor(x),Math.floor(y))&&!safeTravel(x,y)){oldStop();g.waitingMove={x,y,since:g.time};toast(phrase('waiting'));return}return oldAim(x,y)};
+const timedStep=step;
+step=function(dt){const g=game,w=g.waitingMove;if(w){if(g.time-w.since>8){g.waitingMove=null;toast(phrase('blocked'))}else if(safeTravel(w.x,w.y)){g.waitingMove=null;oldAim(w.x,w.y)}}timedStep(dt)};
+
+globalThis.ATLAS_V12={routes,repairGenerated,safeTravel,audit:globalThis.ATLAS_V12_AUDIT};
 })();
