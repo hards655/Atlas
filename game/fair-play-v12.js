@@ -82,6 +82,9 @@ step=function(dt){const b=game.ball,goal=b.goal,lock=game.portalLock;
  if(goal){const dx=goal.x-b.x,dy=goal.y-b.y,n=Math.hypot(dx,dy);if(n>.00001){b.vx=dx/n*SPEED;b.vy=dy/n*SPEED}}
  const targetGate=goal&&game.L.portals.find(p=>Math.abs(goal.x-p.x-.5)<.001&&Math.abs(goal.y-p.y-.5)<.001);
  oldStep(dt);
+ // Gravity must not re-launch an orb after a completed move or the damping stop.
+ // The original pull still bends a moving, unsteered orb.
+ if(!b.goal&&Math.hypot(b.vx,b.vy)<.5){b.vx=0;b.vy=0;}
  if(targetGate&&game.portalLock&&game.portalLock!==lock&&Math.abs(b.x-targetGate.tx-.5)<.03&&Math.abs(b.y-targetGate.ty-.5)<.03){stopBall();if(game.hint)game.hint=findPath()}
 };
 
