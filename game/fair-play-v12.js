@@ -14,16 +14,17 @@ function shortest(g,start,allow,goal){
  }return {d,prev,root};
 }
 function trace(tree,key){if(!tree.d.has(key))return null;const out=[];for(let k=key;k!==undefined;k=tree.prev.get(k)){out.push(k);if(k===tree.root)break}return out.reverse()}
-function patrols(def,g,reserved){
- const taken=new Set(),out=[];let serial=0;
+function patrols(def,g,reserved,generated=false){
+ const taken=new Set(),out=[];let serial=0;const spawn=points(g,'S')[0],objectives=points(g,'*oCKA');
+ const canUse=(cells)=>{if(!generated)return cells.every(k=>!reserved.has(k));const block=new Set([...taken,...cells]);const q=[spawn],seen=new Set([id(...spawn)]);for(let j=0;j<q.length;j++){const [x,y]=q[j];for(const [dx,dy] of dirs){const a=x+dx,b=y+dy,k=id(a,b);if(!g[b]?.[a]||!safeChars.includes(g[b][a])||block.has(k)||seen.has(k))continue;seen.add(k);q.push([a,b])}}return objectives.every(p=>seen.has(id(...p)))};
  for(const old of def.sentinels||[]){
   const f=footprint(old);
-  const valid=[...f].every(k=>{const [x,y]=xy(k);return !reserved.has(k)&&!taken.has(k)&&g[y]?.[x]==='.'});
+  const valid=[...f].every(k=>{const [x,y]=xy(k);return !taken.has(k)&&g[y]?.[x]==='.'})&&canUse([...f]);
   if(valid){for(const k of f)taken.add(k);out.push({...old,speed:Math.min(old.speed,1.85),rest:.55,offset:serial++*.41});continue}
-  const choices=[];for(const [x,y] of points(g,'.')){if(reserved.has(id(x,y))||taken.has(id(x,y)))continue;for(const [dx,dy] of dirs.slice(0,2)){const a=x+dx,b=y+dy,k=id(a,b);if(g[b]?.[a]==='.'&&!reserved.has(k)&&!taken.has(k))choices.push([[x,y],[a,b]])}}
+  const choices=[];for(const [x,y] of points(g,'.')){if((!generated&&reserved.has(id(x,y)))||taken.has(id(x,y)))continue;for(const [dx,dy] of [[1,0],[0,1]]){const a=x+dx,b=y+dy,k=id(a,b);if(g[b]?.[a]==='.'&&(generated||!reserved.has(k))&&!taken.has(k))choices.push([[x,y],[a,b]])}}
   // Stay close to original patrol where possible, away from mandatory routes.
   choices.sort((a,b)=>{const dist=p=>Math.abs(p[0][0]-old.path[0][0])+Math.abs(p[0][1]-old.path[0][1]);return dist(a)-dist(b)});
-  if(choices.length){const path=choices[0];path.forEach(p=>taken.add(id(...p)));out.push({path,speed:Math.min(old.speed,1.65),rest:.65,offset:serial++*.41});audit.patrolMoved++}else audit.patrolRemoved++;
+  const chosen=choices.find(path=>canUse(path.map(p=>id(...p))));if(chosen){const path=chosen;path.forEach(p=>taken.add(id(...p)));out.push({path,speed:Math.min(old.speed,1.65),rest:.65,offset:serial++*.41});audit.patrolMoved++}else audit.patrolRemoved++;
  }def.sentinels=out;
 }
 function addCharge(g,def){
@@ -36,7 +37,7 @@ function addCharge(g,def){
 function repairGenerated(def,i){
  const g=rows(def),spawn=points(g,'S')[0],original=def.map,protectedCells=new Set([id(...spawn)]);
  // Mandatory route: never requires a trap, timed tile, mirror or teleport. Those mechanics remain as optional shortcuts.
- const tree=shortest(g,spawn,(c)=>safeChars.includes(c)?1:c==='#'?24:c==='D'?40:isDigit(c)?90:isMirror(c)?60:50);
+ const tree=shortest(g,spawn,(c)=>safeChars.includes(c)?1:c==='#'?180:c==='D'?20:isDigit(c)?75:isMirror(c)?28:15);
  for(const [x,y] of points(g,'*oCKA')){const p=trace(tree,id(x,y));if(!p)throw Error('Unreachable objective '+(i+1));p.forEach(k=>protectedCells.add(k))}
  for(const k of protectedCells){const [x,y]=xy(k),c=g[y][x];if(safeChars.includes(c))continue;
   if(c==='#'){g[y][x]='.';audit.carved++;continue}
@@ -49,7 +50,7 @@ function repairGenerated(def,i){
  addCharge(g,def);
  // Preserve the original adjacent charging approach, including newly added runes.
  for(const [x,y] of points(g,'C')){const p=trace(shortest(g,spawn,c=>safeChars.includes(c)?1:Infinity),id(x,y));if(p)p.forEach(k=>protectedCells.add(k))}
- patrols(def,g,protectedCells);
+ patrols(def,g,protectedCells,true);
  def.map=g.map(r=>r.join('')).join('\n');
  if(original!==def.map)audit.repaired++;
  // Retain meaningful mode/codex entries, even where a mechanism had to move.
@@ -94,9 +95,9 @@ function routes(L,b,barriers,allowTimed){
  const timed=k=>lasers.has(k)||special.get(k)?.type==='P'||guards.has(k)||special.get(k)?.type==='B';
  for(let j=0;j<q.length;j++){let best=j;for(let z=j+1;z<q.length;z++)if(d.get(q[z])<d.get(q[best]))best=z;[q[j],q[best]]=[q[best],q[j]];const k=q[j],[x,y]=xy(k);
   for(const [dx,dy] of dirs){let a=x+dx,c=y+dy;if(!pass(a,c))continue;let entry=id(a,c),m=mirrors.get(entry),path=[entry],kind='move',cost=1,angle;
-   if(m){angle=dy?90:0;a+=dx;c+=dy;if(!pass(a,c)||mirrors.has(id(a,c)))continue;path.push(id(a,c));cost=3;kind='mirror'}
+   if(m){angle=dy?90:0;a+=dx;c+=dy;if(!pass(a,c)||mirrors.has(id(a,c)))continue;path.push(id(a,c));cost=12;kind='mirror'}
    let end=id(a,c),p=ports.get(end);
-   if(p){end=id(p.tx,p.ty);if(!pass(p.tx,p.ty))continue;path.push(end);cost+=3;kind='portal'}
+   if(p){end=id(p.tx,p.ty);if(!pass(p.tx,p.ty))continue;path.push(end);cost+=15;kind='portal'}
    if(path.some(timed)){if(!allowTimed)continue;cost+=12;kind=kind==='mirror'?'mirrorTimed':'timed'}
    // Gravity and drain cells are less desirable but remain usable.
    if(path.some(k=>['G','V'].includes(special.get(k)?.type)))cost+=3;
@@ -123,7 +124,7 @@ findPath=function(){
  for(const timed of [false,true]){
   const graph=routes(L,b,g.barriers,timed),options=[];
   function add(r,type,extra=0){if(r)options.push({...r,type,rank:r.cost+extra})}
-  for(const t of remaining){const k=id(t.x,t.y),r=graph.route(k);if(!t.prism)add(r,'move');else if(r&&b.charge>r.cost/SPEED+.25)add(r,'move')}
+  for(const t of remaining){const k=id(t.x,t.y),r=graph.route(k);if(!t.prism)add(r,'move');else if(r&&b.charge>r.cost/SPEED+.25&&!r.path.some(k=>L.specials.some(p=>p.type==='V'&&id(p.x,p.y)===k)))add(r,'move')}
   for(const c of charges){if(!remaining.some(t=>t.prism&&Math.abs(t.x-c.x)+Math.abs(t.y-c.y)===1))continue;const r=graph.route(id(c.x,c.y));if(r){const t=remaining.find(t=>t.prism&&Math.abs(t.x-c.x)+Math.abs(t.y-c.y)===1);const end=id(t.x,t.y),from=id(c.x,c.y);const edge={from,path:[end],kind:'move',aim:end};add({...r,cost:r.cost+1,path:[...r.path,end],edges:[...r.edges,edge]},'charge',.2)}}
   if(L.doors.some(d=>!d.open))for(const key of L.keys.filter(k=>!k.got))add(graph.route(id(key.x,key.y)),'key',.5);
   // Charge portal or mirror route is an alternative when a rune is not reachable.
