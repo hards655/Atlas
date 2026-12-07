@@ -309,7 +309,7 @@ class AtlasView(context:Context):View(context){
         text(c,fmt(if(g.mode==GameMode.TRIAL)g.level.par-g.time else g.time),left+bw*.56f,top+24,13f,cream)
         text(c,g.score.toString(),left+bw*.77f,top+24,13f,cream)
         button(c,"Ⅱ",RectF(left+bw-37,top+2,left+bw-3,top+35)){screen="pause"}
-        if(g.charge>0){val r=RectF(left,H-121,left+bw*g.charge/Engine.CHARGE.toFloat(),H-117);fill(c,blue,r.left,r.top,r.right,r.bottom)}
+        if(g.charge>0){val r=RectF(left,H-121,left+bw*(g.charge/Engine.CHARGE).toFloat(),H-117);fill(c,blue,r.left,r.top,r.right,r.bottom)}
         text(c,hintText(g),cx,H-91,11.5f,if(g.hintEnabled)gold else cream,maxWidth=W-22)
         val names=listOf(l("Hint","Підказка","Подсказка","提示"),l("Brake","Стоп","Стоп","停止"),l("Barrier","Бар'єр","Барьер","障碍"),l("Zoom","Масштаб","Масштаб","缩放"))
         val btnWidth=(bw-15)/4
