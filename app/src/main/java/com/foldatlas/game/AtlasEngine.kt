@@ -158,6 +158,8 @@ class Engine(val level:Level,val mode:GameMode=GameMode.CAMPAIGN) {
     var time=0.0;var charge=0.0;var inv=0.0;var score=0;var lives=if(mode==GameMode.SURVIVAL)1 else 3
     var won=false;var lost=false;var key=false;var respawn=level.spawn
     var event="";private set
+    var lastDamage="";private set
+    var damageAt:Vec?=null;private set
     val targets=level.cells("*o").toMutableSet()
     val bonuses=level.cells("+").toMutableSet()
     val keys=level.cells("K").toMutableSet()
@@ -196,7 +198,11 @@ class Engine(val level:Level,val mode:GameMode=GameMode.CAMPAIGN) {
     private fun safeTravel(p:Cell):Boolean{
         val z=p.center();val len=position.distance(z);val duration=len/SPEED;val n=max(1,ceil(duration/.012).toInt())
         var elapsed=0.0
-        for(j in 0..n){val f=j.toDouble()/n;val q=Vec(x+(z.x-x)*f,y+(z.y-y)*f);if(danger(q,time+elapsed+.015,.025)!=null)return false;elapsed+=duration/n*(if(level.tile(Cell(floor(q.x).toInt(),floor(q.y).toInt()))=='F')1/.48 else 1.0)}
+        for(j in 0..n){val f=j.toDouble()/n;val q=Vec(x+(z.x-x)*f,y+(z.y-y)*f);// Check a full time interval on both sides of each predicted point.
+            // The waiting step may launch within the current physics tick, not the next one.
+            // Guard/laser transitions must remain safe despite sub-step rounding and frost.
+            for(delta in listOf(-.065,0.0,.065))if(danger(q,max(0.0,time+elapsed+delta),.055)!=null)return false
+            elapsed+=duration/n*(if(level.tile(Cell(floor(q.x).toInt(),floor(q.y).toInt()))=='F')1/.48 else 1.0)}
         return true
     }
     private fun launch(p:Cell){waiting=null;val z=p.center();val d=position.distance(z);if(d<.04){stop();return};vx=(z.x-x)/d*SPEED;vy=(z.y-y)/d*SPEED;goal=p;event="aim"}
@@ -206,7 +212,7 @@ class Engine(val level:Level,val mode:GameMode=GameMode.CAMPAIGN) {
         if(p in mirrors){rotate(p);return}
         if(solid(p))return
         val e=hint?.moves?.firstOrNull()
-        if(e?.aim==p&&e.timed&&!safeTravel(p)){stop();waiting=e;waitTime=time;event="wait"}else launch(p)
+        if(e?.aim==p&&!safeTravel(p)){stop();waiting=e;waitTime=time;event="wait"}else launch(p)
     }
     fun requestHint():Route?{stop();hintEnabled=true;return refreshHint()}
     fun hideHint(){hintEnabled=false;hint=null}
@@ -267,7 +273,7 @@ class Engine(val level:Level,val mode:GameMode=GameMode.CAMPAIGN) {
         val b=bonuses.filter{it.center().distance(position)<R+.24};bonuses.removeAll(b.toSet());score+=b.size*150
         val k=keys.filter{it.center().distance(position)<R+.26};if(k.isNotEmpty()){keys.removeAll(k.toSet());key=true;event="key"}
         if(targets.isEmpty()){won=true;score+=lives*200+max(0,((level.par-time)*15).roundToInt());event="win";stop();return}
-        if(inv<=0&&danger(position,time)!=null){hurt();return}
+        if(inv<=0){val reason=danger(position,time);if(reason!=null){lastDamage=reason;damageAt=position;hurt();return}}
         if(mode==GameMode.DARKNESS){for(dy in -4..4)for(dx in -4..4)if(dx*dx+dy*dy<=16)explored.add(cell+Cell(dx,dy))}
         if((wasMoving&&!moving)||picked.isNotEmpty()||k.isNotEmpty())refreshHint()
     }
