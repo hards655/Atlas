@@ -1,7 +1,8 @@
-name: Fold Atlas v16 native Kotlin
+name: Fold Atlas v16 visual-reference native build
 on:
   push:
-    branches: [native-v16]
+    branches:
+      - native-v16
   workflow_dispatch:
 permissions:
   contents: read

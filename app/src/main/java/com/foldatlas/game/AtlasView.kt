@@ -157,7 +157,7 @@ class AtlasView(context:Context):View(context){
     }
     private fun backdrop(c:Canvas,ch:Int){
         if(levels.isEmpty()){paint.shader=RadialGradient(W/2,H*.35f,max(W,H)*.7f,intArrayOf(0xff253b58.toInt(),0xff101925.toInt(),0xff070c16.toInt()),null,Shader.TileMode.CLAMP);c.drawRect(0f,0f,W,H,paint);paint.shader=null;return}
-        val b=art.halls[ch.coerceIn(0,19)]
+        val b=art.hall(ch.coerceIn(0,19))
         val k=max(W/b.width,H/b.height);val bw=b.width*k;val bh=b.height*k
         paint.alpha=255;c.drawBitmap(b,null,RectF((W-bw)/2,(H-bh)/2,(W+bw)/2,(H+bh)/2),paint)
         paint.shader=LinearGradient(0f,0f,0f,H,intArrayOf(0x19000000,0x00000000,0x36000000),null,Shader.TileMode.CLAMP);c.drawRect(0f,0f,W,H,paint);paint.shader=null
@@ -347,7 +347,7 @@ class AtlasView(context:Context):View(context){
         val g=e?:return;val d=g.level;backdrop(c,(d.number-1)/50);drawBoard(c,g);fill(c,0xb0030815.toInt(),0f,0f,W,H)
         val bw=min(W-36,580f);val x=(W-bw)/2;val left=x+20;val ww=bw-40;val col=theme("brass");val parch=theme("parch")
         val mechs=buildList<Pair<String,String>>{if(d.cells("*").isNotEmpty())add("star" to "star");if(d.cells("o").isNotEmpty())add("prism" to "prism");if(d.cells("-|/\\").isNotEmpty())add("mirror" to "orb");if(d.cells("X").isNotEmpty())add("trap" to "fire");if(d.guards.isNotEmpty())add("sentinel" to "fire");if(d.cells("123456").isNotEmpty())add("portal" to "water");if(d.cells("K").isNotEmpty())add("key" to "orb");if(d.cells("C").isNotEmpty())add("charge" to "water");if(d.cells("Ll").isNotEmpty())add("laser" to "prism")}.take(5)
-        val height=if(kind=="intro")max(350f,304f+mechs.size*66)else if(kind=="pause")300f else 440f
+        val height=if(kind=="intro")max(350f,328f+mechs.size*66)else if(kind=="pause")300f else 440f
         val y=max(18f,(H-height)/2)-scroll;skin(c,8,RectF(x,y,x+bw,y+height));text(c,(tr("chapter")+" "+((d.number-1)/50+1)+" · "+tr("level")+" "+d.number+" · "+tr(modeKey(g.mode))).uppercase(),left,y+32,10.5f,col,false,true,ww)
         when(kind){
             "intro"->{text(c,levelName(d),left,y+70,30f,parch,false,true,ww);leftWrap(c,tr(modeKey(g.mode)+"D"),left,y+97,ww,13f,alpha(parch,185))

@@ -20,7 +20,8 @@ private fun sha(data:ByteArray)=MessageDigest.getInstance("SHA-256").digest(data
 class WorldArt(val context:Context){
     lateinit var worlds:JSONObject
     val sprites=mutableMapOf<String,Bitmap>()
-    val halls=mutableListOf<Bitmap>()
+    private val hallCache=object:android.util.LruCache<Int,Bitmap>(2){}
+    fun hall(ch:Int):Bitmap {hallCache.get(ch)?.let{return it};val b=context.assets.open("hall"+ch+".jpg").use{BitmapFactory.decodeStream(it)}?:error("Missing hall");hallCache.put(ch,b);return b}
     lateinit var reference:JSONObject
     private val atlasCache=object:android.util.LruCache<String,Bitmap>(10){}
     fun atlas(name:String):Bitmap {atlasCache.get(name)?.let{return it};val b=context.assets.open(name+".png").use{BitmapFactory.decodeStream(it)}?:error("Missing skin "+name);atlasCache.put(name,b);return b}
@@ -40,10 +41,8 @@ class WorldArt(val context:Context){
             if(file.endsWith(".png")&&!file.startsWith("ref-"))sprites[file.removeSuffix(".png")]=BitmapFactory.decodeByteArray(data,0,data.size)?:error("Invalid sprite")
             progress(++n*25/files.size)
         }
-        for(i in 0..19){
-            val b=context.assets.open("hall"+i+".jpg").use{BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=2})}?:error("Invalid hall")
-            halls.add(b);progress(25+(i+1)*75/20)
-        }
+        // Decode only the active hall at original resolution; avoid downsampling and retaining twenty bitmaps.
+        hall(0);progress(100)
     }
     fun color(ch:Int,key:String)=Color.parseColor(worlds.getJSONArray("theme").getJSONObject(ch.coerceIn(0,19)).getString(key))
     fun realm(ch:Int,lang:Int)=worlds.getJSONArray("realms").getJSONArray(ch.coerceIn(0,19)).getString(lang)

@@ -31,7 +31,8 @@ data class Guard(val a:Cell,val b:Cell,val speed:Double,val rest:Double=.65,val 
 data class Level(val number:Int,val rows:List<String>,val family:String,val par:Int,val guards:List<Guard> = emptyList(),val laserPeriod:Double=3.2,val depth:Int=0,val gates:Int=0,val rooms:Int=0) {
     val w=rows.maxOf{it.length};val h=rows.size
     fun tile(p:Cell)=rows.getOrNull(p.y)?.getOrNull(p.x)?:'#'
-    fun cells(chars:String)=rows.flatMapIndexed{y,row->row.mapIndexedNotNull{x,c->if(c in chars)Cell(x,y) else null}}
+    private val cellCache=mutableMapOf<String,List<Cell>>()
+    fun cells(chars:String):List<Cell> = cellCache.getOrPut(chars){rows.flatMapIndexed{y,row->row.mapIndexedNotNull{x,c->if(c in chars)Cell(x,y) else null}}}
     val spawn get()=cells("S").single()
 }
 enum class GameMode { CAMPAIGN, TRIAL, SURVIVAL, ZEN, DARKNESS }
