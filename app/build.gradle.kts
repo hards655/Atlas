@@ -4,20 +4,9 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
-val protectedGame = rootProject.file("dist/atlas-protected.html")
-check(protectedGame.isFile) { "Run npm install --ignore-scripts and node game/build-v14.cjs before Gradle" }
-val gameHash = MessageDigest.getInstance("SHA-256").digest(protectedGame.readBytes())
-    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-val gameOutput = layout.buildDirectory.dir("generated/gameAssets")
-val generateGameAssets by tasks.registering {
-    inputs.file(protectedGame)
-    outputs.dir(gameOutput)
-    doLast {
-        val target = gameOutput.get().file("index.html").asFile
-        target.parentFile.mkdirs()
-        protectedGame.copyTo(target, overwrite = true)
-    }
-}
+val nativeAssets = layout.buildDirectory.dir("generated/nativeAssets")
+val integrityFile = nativeAssets.get().file("integrity.json").asFile
+val assetHash = if (integrityFile.isFile) MessageDigest.getInstance("SHA-256").digest(integrityFile.readBytes()).joinToString("") { "%02x".format(it.toInt() and 255) } else ""
 android {
     namespace = "com.foldatlas.game"
     compileSdk = 36
@@ -25,12 +14,12 @@ android {
         applicationId = "com.foldatlas.game"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.0.14"
-        buildConfigField("String", "GAME_SHA256", "\"$gameHash\"")
+        versionCode = 15
+        versionName = "1.0.15-native"
+        buildConfigField("String", "ASSET_MANIFEST_SHA", "\"$assetHash\"")
     }
     buildFeatures { buildConfig = true }
-    sourceSets.getByName("main").assets.srcDir(gameOutput)
+    sourceSets.getByName("main").assets.srcDir(nativeAssets)
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -43,6 +32,12 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    testOptions {
+        unitTests.all { it.testLogging { events("passed", "failed", "standardOut"); showStandardStreams = true } }
+    }
 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
-tasks.named("preBuild").configure { dependsOn(generateGameAssets) }
+dependencies { testImplementation("junit:junit:4.13.2") }
+tasks.named("preBuild").configure {
+    doFirst { check(integrityFile.isFile && assetHash.isNotEmpty()) { "Run node game/export-native-assets.cjs before Gradle" } }
+}

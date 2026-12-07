@@ -1,12 +1,12 @@
-name: Fold Atlas v14 HTML and Android
+name: Fold Atlas v15 native Kotlin
 on:
   push:
-    branches: [main]
+    branches: [native-v15]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  build:
+  native:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -14,27 +14,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install pinned build dependencies
-        run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Assemble standalone and protected HTML
-        run: node game/build-v14.cjs
-      - name: Browser smoke test (both editions)
-        run: node game/smoke-v14.cjs
-      - name: Publish standalone HTML
-        uses: actions/upload-artifact@v4
-        with:
-          name: Fold-Atlas-v14-Standalone-HTML
-          path: dist/Fold_Atlas_v14_Loading.html
-          if-no-files-found: error
-      - name: Replay all 1000 levels with original physics and new hints
-        run: node game/test-v14.cjs
-      - name: Publish physics test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Fold-Atlas-v14-Physics-Report
-          path: dist/v14-test-report.json
-          if-no-files-found: warn
+      - name: Export original binary artwork and music (no HTML in app)
+        run: node game/export-native-assets.cjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -45,41 +26,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Install Android SDK platform
+      - name: Install Android platform
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Compile native engine and replay all levels
+        run: gradle --no-daemon :app:testReleaseUnitTest
+      - name: Publish native campaign report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fold-Atlas-v15-Native-Tests
+          path: app/build/native-campaign-report.txt
+          if-no-files-found: warn
+      - name: Build R8-protected native APK and AAB
+        run: gradle --no-daemon :app:assembleRelease :app:bundleRelease
+      - name: Check native package and sign test APK
         run: |
-          sdkmanager --version
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-      - name: Build APK and unsigned AAB
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            if gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease :app:bundleRelease 2>&1 | tee "$RUNNER_TEMP/atlas-gradle.log"; then
-              exit 0
-            fi
-            if ! grep -Eiq 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Connect timed out' "$RUNNER_TEMP/atlas-gradle.log"; then
-              exit 1
-            fi
-            if [ "$attempt" -eq 3 ]; then exit 1; fi
-            echo "Temporary dependency download failure; retrying."
-            sleep "$((30 * attempt))"
-          done
-          exit 1
-      - name: Verify packaged protected game and sign test APK
-        run: |
-          unzip -p app/build/outputs/apk/debug/app-debug.apk assets/index.html > /tmp/atlas-verified.html
-          cmp dist/atlas-protected.html /tmp/atlas-verified.html
-          unzip -p app/build/outputs/apk/release/app-release-unsigned.apk assets/index.html > /tmp/atlas-release.html
-          cmp dist/atlas-protected.html /tmp/atlas-release.html
-          # CI-only key; never used for a production release.
-          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/atlas-test.p12" -storetype PKCS12 -storepass android -keypass android -alias atlas-test -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Fold Atlas Test, O=Local Test"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/atlas-test.p12" --ks-key-alias atlas-test --ks-pass pass:android --key-pass pass:android --out dist/Fold-Atlas-v14-Protected-Test.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Fold-Atlas-v14-Protected-Test.apk
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
           test -s app/build/outputs/mapping/release/mapping.txt
-          sha256sum /tmp/atlas-verified.html
+          if unzip -Z1 "$apk" | grep -Ei '\.(html|js)$'; then echo 'Unexpected web assets'; exit 1; fi
+          unzip -p "$apk" assets/integrity.json | cmp - app/build/generated/nativeAssets/integrity.json
+          mkdir -p dist
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/atlas-test.p12" -storetype PKCS12 -storepass android -keypass android -alias atlas-test -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Fold Atlas Native Test"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/atlas-test.p12" --ks-key-alias atlas-test --ks-pass pass:android --key-pass pass:android --out dist/Fold-Atlas-v15-Native-Test.apk "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Fold-Atlas-v15-Native-Test.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Fold-Atlas-Android-v14
+          name: Fold-Atlas-v15-Native-Android
           path: |
-            dist/Fold-Atlas-v14-Protected-Test.apk
+            dist/Fold-Atlas-v15-Native-Test.apk
             app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
