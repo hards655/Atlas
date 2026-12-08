@@ -33,10 +33,22 @@ class WorldArt(val context:Context){
     fun label(key:String,lang:Int):String=reference.getJSONObject("dict").optJSONArray(key)?.optString(lang,key)?:key
     fun levelLabel(d:Level,lang:Int):String=levelInfo.getJSONArray("names").getJSONArray(d.number-1).getString(lang)
     fun levelTip(d:Level,lang:Int):String=if(d.number<=9)reference.getJSONArray("tips").getJSONArray(d.number-1).getString(lang)else reference.getJSONObject("familyTips").getJSONArray(d.family).getString(lang)
-    fun load(progress:(Int)->Unit){
+    fun load(progress:(Int)->Unit,loadingArt:(Bitmap,Bitmap)->Unit){
         val raw=context.assets.open("integrity.json").use{it.readBytes()}
         check(sha(raw)==BuildConfig.ASSET_MANIFEST_SHA){"Invalid game assets"}
         val manifest=JSONObject(raw.toString(Charsets.UTF_8))
+        // Verify the actual game sprite sheet and logo first, then publish them to the loading screen.
+        fun verified(file:String):ByteArray {
+            val data=context.assets.open(file).use{it.readBytes()}
+            check(sha(data)==manifest.getString(file)){"Damaged asset: "+file}
+            return data
+        }
+        fun bitmap(file:String):Bitmap {val data=verified(file);return BitmapFactory.decodeByteArray(data,0,data.size)?:error("Invalid loading artwork: "+file)}
+        val logo=bitmap("logo.png")
+        val objects=bitmap("ref-objects0.png")
+        sprites["logo"]=logo
+        atlasCache.put("ref-objects0",objects)
+        loadingArt(objects,logo)
         val files=manifest.keys().asSequence().toList();var n=0
         for(file in files){
             val data=context.assets.open(file).use{it.readBytes()}
@@ -48,7 +60,7 @@ class WorldArt(val context:Context){
             if(file=="reference-levels.json")levelInfo=JSONObject(data.toString(Charsets.UTF_8))
             if(file=="reference-boards.json")boardInfo=JSONObject(data.toString(Charsets.UTF_8))
             if(file.endsWith(".png")&&!file.startsWith("ref-"))sprites[file.removeSuffix(".png")]=BitmapFactory.decodeByteArray(data,0,data.size)?:error("Invalid sprite")
-            progress(++n*25/files.size)
+            progress(++n*95/files.size)
         }
         // Decode only the active hall at original resolution; avoid downsampling and retaining twenty bitmaps.
         hall(0);progress(100)

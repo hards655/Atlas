@@ -16,6 +16,7 @@ class AtlasView(context:Context):View(context){
     private var e:Engine?=null
     private var screen="loading";private var settingsBack="title"
     private var progress=0;private var loadingCount=0;private var errorMessage=""
+    private var loadingObjects:Bitmap?=null;private var loadingLogo:Bitmap?=null
     @Volatile private var disposed=false
     private var suspended=false;private var savedResult=false;private var barrierMode=false
     private var page=0;private var t=0.0;private var previous=0L;private var accumulator=0.0
@@ -40,7 +41,7 @@ class AtlasView(context:Context):View(context){
         isFocusable=true;isClickable=true;setLayerType(LAYER_TYPE_HARDWARE,null)
         Thread{
             try{
-                art.load{p->post{if(!disposed){progress=p*85/100;invalidate()}}}
+                art.load({p->post{if(!disposed){progress=p*85/100;invalidate()}}}){objects,logo->post{if(!disposed){loadingObjects=objects;loadingLogo=logo;invalidate()}}}
                 val campaign=art.campaign{n->if(n%10==0||n==1000)post{if(!disposed){loadingCount=n;progress=85+n*14/1000;invalidate()}}}
                 audio.load()
                 post{if(!disposed){levels=campaign;progress=100;page=store.last/50;screen="title";if(!suspended)audio.resume();invalidate()}}
@@ -114,7 +115,11 @@ class AtlasView(context:Context):View(context){
         tex(c,art.atlas("ref-icons"),Rect(n*48,0,n*48+48,48),RectF(x-size/2,y-size/2,x+size/2,y+size/2),opacity)
     }
     private fun objectArt(c:Canvas,index:Int,x:Float,y:Float,angle:Float=0f,opacity:Int=255){
-        val b=art.atlas("ref-objects"+currentChapter());val a=index%8*160;val z=index/8*160;val size=tile*2.5f
+        drawObjectFrame(c,art.atlas("ref-objects"+currentChapter()),index,x,y,tile*2.5f,angle,opacity)
+    }
+    // The loader and game both draw the same source pixels through this function.
+    private fun drawObjectFrame(c:Canvas,b:Bitmap,index:Int,x:Float,y:Float,size:Float,angle:Float=0f,opacity:Int=255){
+        val a=index%8*160;val z=index/8*160
         c.save();c.translate(x,y);c.rotate(angle);tex(c,b,Rect(a,z,a+160,z+160),RectF(-size/2,-size/2,size/2,size/2),opacity);c.restore()
     }
     private fun refButton(c:Canvas,label:String,r:RectF,kind:Int=4,icon:String="",enabled:Boolean=true,action:()->Unit){
@@ -142,10 +147,10 @@ class AtlasView(context:Context):View(context){
     private fun modeGrid(c:Canvas,x:Float,y:Float,w:Float,settings:Boolean=false){
         val ww=(w-8)/2
         for((i,m) in GameMode.entries.withIndex()){
-            val a=x+i%2*(ww+8);val b=y+i/2*57;val r=RectF(a,b,a+ww,b+49);skin(c,if(m==store.mode)12 else 11,r)
+            val a=x+i%2*(ww+8);val b=y+i/2*50;val r=RectF(a,b,a+ww,b+44);skin(c,if(m==store.mode)12 else 11,r)
             val name=listOf("star","water","fire","leaf","moon")[i]
-            if(name=="moon")ico(c,name,a+ww*.23f,b+24,27f)else sprite(c,name,a+ww*.23f,b+24,30f)
-            text(c,tr(modeKey(m)),a+ww*.67f,b+29,13f,theme("parch"),bold=true,maxWidth=ww*.59f)
+            if(name=="moon")ico(c,name,a+ww*.23f,b+22,25f)else sprite(c,name,a+ww*.23f,b+22,27f)
+            text(c,tr(modeKey(m)),a+ww*.67f,b+27,13f,theme("parch"),bold=true,maxWidth=ww*.59f)
             hits.add(Hit(r){val changed=store.mode!=m;store.mode=m;if(changed&&settings&&settingsBack=="pause"){e?.let{start(it.level.number-1);screen="settings";settingsBack="intro"}}})
         }
     }
@@ -182,16 +187,37 @@ class AtlasView(context:Context):View(context){
     }
     private fun loading(c:Canvas){
         backdrop(c,0)
-        val cy=H*.43f;val cx=W/2;logo(c,cx,cy-110,42f)
-        val span=min(W*.34f,155f);val a=cx-span;val b=cx+span
-        line(c,a,cy+12,b,cy+12,alpha(blue,80),1f)
-        portal(c,a,cy+12,34f,blue,t,true);portal(c,b,cy+12,34f,gold,-t,true)
-        val f=(1-cos(t*2.8))/2;val px=(a+(b-a)*f).toFloat();val dir=if(sin(t*2.8)>0)1 else -1
-        for(i in 11 downTo 1)circle(c,px-i*4f*dir,cy+12,6f-i*.28f,alpha(blue,(12-i)*12))
-        orb(c,px,cy+12,11f,true)
-        val y=cy+75;for(i in 0..20)line(c,a+(b-a)*i/20,y-8,a+(b-a)*i/20,y+5,if(i<=progress/5)blue else alpha(cream,55),if(i%5==0)2f else 1f)
+        val cy=H*.48f;val cx=W/2
+        loadingLogo?.let{b->tex(c,b,Rect(0,0,b.width,b.height),RectF(cx-36,cy-193,cx+36,cy-121))}
+        text(c,"FOLD ATLAS",cx,cy-98,42f,gold,bold=true,maxWidth=W-24)
+        text(c,"T H E  A E T H E R  A R C H I V E",cx,cy-73,10f,cream,maxWidth=W-24)
+        val span=min(W*.31f,155f);val a=cx-span;val b=cx+span;val flyY=cy+1
+        val sheet=loadingObjects
+        if(sheet!=null){
+            // Same charge-portal pair, badge, and charged orb frame used in the live game.
+            val unit=min(78f,W*.20f);val size=unit*2.5f
+            val frame=(t*3).toInt()%4
+            line(c,a,flyY,b,flyY,alpha(blue,65),1f)
+            drawObjectFrame(c,sheet,37+frame,a,flyY,size)
+            drawObjectFrame(c,sheet,37+frame,b,flyY,size)
+            val phase=(t/1.55)%2.0;val dir=if(phase<1)1 else -1
+            val f=if(dir>0)phase else 2-phase
+            val eased=f*f*(3-2*f)
+            val px=(a+(b-a)*eased).toFloat()
+            val enter=(min(f,1-f)/.13).coerceIn(0.0,1.0)
+            val shrink=(.16+.84*enter).toFloat()
+            // Neon trail disappears as the player enters either portal.
+            for(i in 12 downTo 1){
+                val q=(if(dir>0)f-i*.023 else f+i*.023).coerceIn(0.0,1.0)
+                val z=(a+(b-a)*q*q*(3-2*q)).toFloat()
+                line(c,z,flyY,px,flyY,alpha(blue,((13-i)*6*enter).toInt()),max(.8f,3.5f-i*.20f))
+            }
+            drawObjectFrame(c,sheet,4,px,flyY,size*shrink,(t*210*dir).toFloat(),(95+160*enter).toInt())
+        }
+        val y=cy+75
+        for(i in 0..20)line(c,a+(b-a)*i/20,y-8,a+(b-a)*i/20,y+5,if(i<=progress/5)blue else alpha(cream,55),if(i%5==0)2f else 1f)
         line(c,a,y+6,a+(b-a)*progress/100f,y+6,blue,2f)
-        text(c,if(progress>=85)l("Folding chambers","Створюємо зали","Создаём залы","构建殿堂")+" · "+loadingCount+"/1000" else l("Preparing light & textures","Готуємо текстури","Готовим текстуры","准备光影与纹理"),cx,y+29,12f)
+        text(c,if(progress>=85)l("Opening chambers","Відкриваємо зали","Открываем залы","打开殿堂")+" · "+loadingCount+"/1000" else l("Preparing light & textures","Готуємо текстури","Готовим текстуры","准备光影与纹理"),cx,y+29,12f)
         text(c,"$progress%",cx,y+59,22f,blue,bold=true)
     }
     private fun referenceTitle(c:Canvas):Boolean{
@@ -227,48 +253,55 @@ class AtlasView(context:Context):View(context){
         val sx=W/refW;val top=if(y>refH*.70f)y+H-refH else y
         return RectF(x*sx,top,(x+w)*sx,top+h)
     }
-    private fun title(c:Canvas){backdrop(c,store.last/50);if(referenceTitle(c))return;
-        val bw=min(W-28,660f);val left=if(wide)max(24f,W*.06f)else 14f;val top=max(14f,(H-794)/2)-scroll;val x=left+20;val ww=bw-40;val cx=left+bw/2
-        skin(c,7,RectF(left,top,left+bw,top+794));val col=theme("brass");val parch=theme("parch")
-        poly(c,listOf(cx to top-8,cx+8 to top,cx to top+8,cx-8 to top),parch);poly(c,listOf(cx to top+786,cx+8 to top+794,cx to top+802,cx-8 to top+794),parch)
-        sprite(c,"logo",left+bw-47,top+51,56f);text(c,tr("tag").uppercase(),x,top+37,12f,col,false,true,ww-51)
-        text(c,if(store.lang==3)"折光" else "FOLD",x,top+98,52f,col,false,true);text(c,if(store.lang==3)"图鉴" else "ATLAS",x,top+140,52f,col,false,true)
-        text(c,tr("sub"),x,top+165,12f,col,false,maxWidth=ww);leftWrap(c,tr("desc"),x,top+206,ww,18f,alpha(parch,215))
-        val next=if(store.practice)store.last else min(store.last,store.unlocked)
-        refButton(c,if(store.totalStars()>0)tr("continue")+" · "+(next+1) else tr("play"),RectF(x,top+278,x+min(ww,185f),top+322),5,"play"){start(next)}
-        refButton(c,tr("atlas"),RectF(x,top+333,x+min(ww,177f),top+377),4,"map"){page=next/50;screen="atlas"}
-        text(c,tr("mode").uppercase(),x,top+410,12f,col,false,true);modeGrid(c,x,top+427,ww)
-        leftWrap(c,tr(modeKey(store.mode)+"D"),x,top+620,ww,14f,alpha(parch,175))
-        text(c,tr("stars")+": "+store.totalStars()+" / 3000",x,top+668,13f,col,false)
-        val a=x+min(ww*.38f,125f);refButton(c,tr("sound")+": "+tr(if(store.sound)"on" else "off"),RectF(a,top+645,left+bw-20,top+682),6,if(store.sound)"sound" else "mute"){store.sound=!store.sound}
-        val mid=x+ww*.5f;refButton(c,tr("music")+": "+tr(if(store.music)"on" else "off"),RectF(x,top+689,mid-4,top+726),6,"sound"){store.music=!store.music;if(store.music)audio.resume()else audio.pause()}
-        refButton(c,tr("settings"),RectF(mid+4,top+689,left+bw-20,top+726),6,"settings"){settingsBack="title";screen="settings"}
-        refButton(c,tr("codex"),RectF(x,top+733,x+98,top+770),6,"compass"){screen="codex"}
-        refButton(c,l("Unlock all levels","Відкрити всі рівні","Открыть все уровни","解锁全部关卡")+(if(store.practice)" ✓" else ""),RectF(x+106,top+733,left+bw-20,top+770),6,if(store.practice)"lock" else "map"){store.practice=!store.practice}
-        maxScroll=max(0f,822-H)
+    private fun title(c:Canvas){
+        backdrop(c,store.last/50)
+        // Native responsive menu in every state; use original skins, not the tall baked title panel.
+        val bw=min(W-28,540f);val left=if(wide)max(24f,(W-bw)/2)else 14f;val x=left+18;val ww=bw-36;val cx=left+bw/2
+        val panelHeight=650f;val top=max(12f,(H-panelHeight)/2)-scroll
+        skin(c,7,RectF(left,top,left+bw,top+panelHeight))
+        val col=theme("brass");val parch=theme("parch")
+        poly(c,listOf(cx to top-6,cx+6 to top,cx to top+6,cx-6 to top),parch)
+        poly(c,listOf(cx to top+panelHeight-6,cx+6 to top+panelHeight,cx to top+panelHeight+6,cx-6 to top+panelHeight),parch)
+        sprite(c,"logo",left+bw-48,top+51,56f)
+        text(c,tr("tag").uppercase(),x,top+30,11f,col,false,true,ww-64)
+        text(c,if(store.lang==3)"折光图鉴" else "FOLD ATLAS",x,top+78,37f,col,false,true,ww-66)
+        text(c,tr("sub"),x,top+104,12f,col,false,maxWidth=ww)
+        leftWrap(c,tr("desc"),x,top+134,ww,15f,alpha(parch,215))
+        val next=if(store.practice)store.last else min(store.last,store.unlocked);val half=(ww-8)/2
+        refButton(c,if(store.totalStars()>0)tr("continue")+" · "+(next+1) else tr("play"),RectF(x,top+226,x+half,top+270),5,"play"){start(next)}
+        refButton(c,tr("atlas"),RectF(x+half+8,top+226,x+ww,top+270),4,"map"){page=next/50;screen="atlas"}
+        text(c,tr("mode").uppercase(),x,top+294,11f,col,false,true);modeGrid(c,x,top+307,ww)
+        leftWrap(c,tr(modeKey(store.mode)+"D"),x,top+475,ww,13f,alpha(parch,190))
+        text(c,tr("stars")+": "+store.totalStars()+" / 3000",x,top+530,12f,col,false,maxWidth=half)
+        refButton(c,tr("sound")+": "+tr(if(store.sound)"on" else "off"),RectF(x+half+8,top+508,x+ww,top+548),6,if(store.sound)"sound" else "mute"){store.sound=!store.sound}
+        refButton(c,tr("music")+": "+tr(if(store.music)"on" else "off"),RectF(x,top+554,x+half,top+594),6,"sound"){store.music=!store.music;if(store.music)audio.resume()else audio.pause()}
+        refButton(c,tr("settings"),RectF(x+half+8,top+554,x+ww,top+594),6,"settings"){settingsBack="title";screen="settings"}
+        refButton(c,tr("codex"),RectF(x,top+600,x+half,top+640),6,"compass"){screen="codex"}
+        refButton(c,l("Unlock all","Відкрити всі","Открыть все","解锁全部")+(if(store.practice)" ✓" else ""),RectF(x+half+8,top+600,x+ww,top+640),6,if(store.practice)"lock" else "map"){store.practice=!store.practice}
+        maxScroll=max(0f,panelHeight+24-H)
     }
     private fun atlas(c:Canvas){
         backdrop(c,page);fill(c,0xa8071020.toInt(),0f,0f,W,H);val bw=min(W-28,1080f);val x=(W-bw)/2;val y=-scroll;val col=theme("brass")
         iconButton(c,"back",RectF(x,y+15,x+43,y+58)){screen="title"};text(c,tr(modeKey(store.mode)).uppercase(),x+53,y+28,10f,col,false,true);text(c,tr("atlas"),x+53,y+49,22f,theme("parch"),false,true,bw-180);text(c,"★ "+store.totalStars()+" / 3000",x+bw-60,y+43,13f,col)
         skin(c,15,RectF(x,y+75,x+bw,y+132));refButton(c,"‹",RectF(x+7,y+82,x+48,y+125),enabled=page>0){page--;scroll=0f};text(c,tr("chapter")+" "+(page+1)+" · "+(page+1)+"/20",x+bw*.39f,y+108,14f,theme("parch"),bold=true,maxWidth=bw*.48f)
         refButton(c,if(store.practice)"✓" else "◇",RectF(x+bw-93,y+82,x+bw-52,y+125)){store.practice=!store.practice};refButton(c,"›",RectF(x+bw-48,y+82,x+bw-7,y+125),enabled=page<19){page++;scroll=0f}
-        val cols=if(wide)5 else 4;val gap=5f;val pad=12f;val rows=(50+cols-1)/cols;val tw=(bw-2*pad-gap*(cols-1))/cols;val th=if(wide)95f else 82f;val bottom=y+219+rows*(th+gap)+pad
+        val cols=if(wide)10 else 5;val gap=5f;val pad=9f;val rows=(50+cols-1)/cols;val tw=(bw-2*pad-gap*(cols-1))/cols;val th=if(wide)65f else 60f;val bottom=y+219+rows*(th+gap)+pad
         skin(c,9,RectF(x,y+146,x+bw,bottom));text(c,tr("chapter").uppercase()+" "+(page+1)+" · "+(page*50+1)+"–"+((page+1)*50),x+pad,y+169,11f,col,false,true);text(c,art.realm(page,store.lang),x+pad,y+194,23f,theme("parch"),false,true,bw-2*pad);text(c,tr("completed")+": "+(page*50 until page*50+50).count{store.stars(it)>0}+"/50 · "+tr(modeKey(store.mode)),x+pad,y+211,12f,theme("parch"),false)
         for(j in 0 until 50){val i=page*50+j;val a=x+pad+j%cols*(tw+gap);val z=y+219+j/cols*(th+gap);val r=RectF(a,z,a+tw,z+th);if(r.bottom<0||r.top>H)continue
-            val unlocked=store.practice||i<=store.unlocked;val stars=store.stars(i);skin(c,10,r,if(unlocked)255 else 105);val cx=r.centerX();circle(c,cx,z+22,16f,if(stars>0)col else theme("ink2"));circle(c,cx,z+22,16f,alpha(col,if(unlocked)255 else 100),1f)
-            if(unlocked)text(c,(i+1).toString(),cx,z+27,14f,if(stars>0)theme("ink")else col,bold=true)else ico(c,"lock",cx,z+22,17f,110)
-            text(c,if(i<9)levelName(levels[i])else art.reference.getJSONObject("families").getJSONArray(levels[i].family).getString(store.lang),cx,z+49,10f,alpha(theme("parch"),if(unlocked)255 else 115),bold=true,maxWidth=tw-6);text(c,"★".repeat(stars)+"☆".repeat(3-stars),cx,z+69,12f,alpha(col,if(unlocked)230 else 75));if(unlocked)hits.add(Hit(r){start(i)})
+            val unlocked=store.practice||i<=store.unlocked;val stars=store.stars(i);skin(c,10,r,if(unlocked)255 else 105);val cx=r.centerX();circle(c,cx,z+15,12f,if(stars>0)col else theme("ink2"));circle(c,cx,z+15,12f,alpha(col,if(unlocked)255 else 100),1f)
+            if(unlocked)text(c,(i+1).toString(),cx,z+19,12f,if(stars>0)theme("ink")else col,bold=true)else ico(c,"lock",cx,z+15,14f,110)
+            text(c,if(i<9)levelName(levels[i])else art.reference.getJSONObject("families").getJSONArray(levels[i].family).getString(store.lang),cx,z+36,10f,alpha(theme("parch"),if(unlocked)255 else 115),bold=true,maxWidth=tw-6);text(c,"★".repeat(stars)+"☆".repeat(3-stars),cx,z+52,11f,alpha(col,if(unlocked)230 else 75));if(unlocked)hits.add(Hit(r){start(i)})
         };maxScroll=max(0f,bottom+scroll+15-H)
     }
     private fun settings(c:Canvas){
-        backdrop(c,currentChapter());fill(c,0xb0030815.toInt(),0f,0f,W,H);val bw=min(W-36,580f);val x=(W-bw)/2;val top=max(18f,(H-682)/2)-scroll;val left=x+20;val ww=bw-40
-        skin(c,8,RectF(x,top,x+bw,top+682));text(c,tr("brand"),left,top+33,11f,theme("brass"),false,true);text(c,tr("settings"),left,top+72,32f,theme("parch"),false,true);text(c,tr("language"),left,top+108,15f,theme("parch"),false)
+        backdrop(c,currentChapter());fill(c,0xb0030815.toInt(),0f,0f,W,H);val bw=min(W-36,580f);val x=(W-bw)/2;val top=max(18f,(H-620)/2)-scroll;val left=x+20;val ww=bw-40
+        skin(c,8,RectF(x,top,x+bw,top+620));text(c,tr("brand"),left,top+33,11f,theme("brass"),false,true);text(c,tr("settings"),left,top+72,32f,theme("parch"),false,true);text(c,tr("language"),left,top+108,15f,theme("parch"),false)
         val langs=listOf("English","Українська","Русский","简体中文");val order=listOf(1,0,2,3);val w2=(ww-8)/2
-        for(j in 0..3){val i=order[j];val a=left+j%2*(w2+8);val z=top+121+j/2*58;refButton(c,langs[i],RectF(a,z,a+w2,z+50),if(store.lang==i)12 else 4){store.lang=i}}
-        text(c,tr("mode"),left,top+267,15f,theme("parch"),false);modeGrid(c,left,top+278,ww,true);leftWrap(c,tr(modeKey(store.mode)+"D"),left,top+469,ww,13f,alpha(theme("parch"),185))
-        refButton(c,tr("sound")+": "+tr(if(store.sound)"on" else "off"),RectF(left,top+499,left+w2,top+543),4,if(store.sound)"sound" else "mute"){store.sound=!store.sound}
-        refButton(c,tr("music")+": "+tr(if(store.music)"on" else "off"),RectF(left+w2+8,top+499,left+ww,top+543),4,"sound"){store.music=!store.music;if(store.music)audio.resume()else audio.pause()}
-        refButton(c,l("Practice · all levels","Практика · усі рівні","Практика · все уровни","练习 · 全关卡")+(if(store.practice)" ✓" else ""),RectF(left,top+551,left+ww,top+595)){store.practice=!store.practice};refButton(c,tr("back"),RectF(left,top+619,left+126,top+663),5,"back"){screen=settingsBack};maxScroll=max(0f,718-H)
+        for(j in 0..3){val i=order[j];val a=left+j%2*(w2+8);val z=top+121+j/2*50;refButton(c,langs[i],RectF(a,z,a+w2,z+44),if(store.lang==i)12 else 4){store.lang=i}}
+        text(c,tr("mode"),left,top+247,15f,theme("parch"),false);modeGrid(c,left,top+258,ww,true);leftWrap(c,tr(modeKey(store.mode)+"D"),left,top+424,ww,13f,alpha(theme("parch"),185))
+        refButton(c,tr("sound")+": "+tr(if(store.sound)"on" else "off"),RectF(left,top+454,left+w2,top+498),4,if(store.sound)"sound" else "mute"){store.sound=!store.sound}
+        refButton(c,tr("music")+": "+tr(if(store.music)"on" else "off"),RectF(left+w2+8,top+454,left+ww,top+498),4,"sound"){store.music=!store.music;if(store.music)audio.resume()else audio.pause()}
+        refButton(c,l("Practice · all levels","Практика · усі рівні","Практика · все уровни","练习 · 全关卡")+(if(store.practice)" ✓" else ""),RectF(left,top+506,left+ww,top+550)){store.practice=!store.practice};refButton(c,tr("back"),RectF(left,top+562,left+126,top+606),5,"back"){screen=settingsBack};maxScroll=max(0f,656-H)
     }
     private fun codex(c:Canvas){
         backdrop(c,store.last/50);fill(c,0xb0030815.toInt(),0f,0f,W,H);val bw=min(W-36,580f);val x=(W-bw)/2;val y=18f-scroll;val names=listOf("star","prism","mirror","trap","portal","sentinel","key","door","laser","charge","pulse","frost","drain","checkpoint","gravity","fragile")
