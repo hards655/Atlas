@@ -9,3 +9,6 @@ Removed unused v17 baked title panels and redundant tile atlases. Pixel-exact lo
 
 ## v20
 All 20 original Codex illustrations exported from drawMech, per theme, validated nonempty and unique. Intro cards reuse the same icons and original intro data. Continuous Kotlin animations for portal rings, traps, sentinel eyes, key/bonus, gravity, laser warning and doors; eased mirrors, particles, score floaters, animated target marker, fading trail and initial chamber reveal. No change to puzzle physics, compact menu, fog or protected saves. No additional frame sequences for these continuous effects.
+
+## v21 certified progressive campaign
+Preserves the first nine authored chambers. New maps combine mandatory mirror, timed pulse/laser, portal and key gates; protected charge/prism dependencies; growing-tree room graphs and optional trap side alcoves. Candidate filtering uses the actual Kotlin physics, five game modes and shifted starting phase; the campaign is sorted by measured action/rotation/wait cost within chapters. Original textures are baked for exactly the certified maps. Includes per-level CSV report. Restart always restores the chamber; requesting a blocked hint removes user barriers. Not a proof that every possible arbitrary player sequence can be completed without a restart.

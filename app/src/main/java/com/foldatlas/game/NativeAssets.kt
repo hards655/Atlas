@@ -31,7 +31,10 @@ class WorldArt(val context:Context){
     fun atlas(name:String):Bitmap {atlasCache.get(name)?.let{return it};val b=context.assets.open(name+".webp").use{BitmapFactory.decodeStream(it)}?:error("Missing skin "+name);atlasCache.put(name,b);return b}
     fun label(key:String,lang:Int):String=reference.getJSONObject("dict").optJSONArray(key)?.optString(lang,key)?:key
     fun mechanics():List<String> = reference.getJSONArray("mechanics").let{a->List(a.length()){a.getString(it)}}
-    fun levelMechanics(d:Level):List<String> = levelInfo.getJSONArray("tips").getJSONArray(d.number-1).let{a->List(a.length()){a.getString(it)}}.filter{it in mechanics()}.distinct().take(5)
+    fun levelMechanics(d:Level):List<String> = buildList{
+        for((chars,name) in listOf("*" to "star","o" to "prism","/\\-|" to "mirror","123456" to "portal","4" to "portalCharge","5" to "portalBrake","6" to "portalTurn","K" to "key","D" to "door","Ll" to "laser","X" to "trap","C" to "charge","P" to "pulse","F" to "frost","V" to "drain","A" to "checkpoint","G" to "gravity","B" to "fragile","+" to "bonus"))if(d.cells(chars).isNotEmpty()&&name in mechanics())add(name)
+        if(d.guards.isNotEmpty())add("sentinel")
+    }.distinct().take(5)
     fun levelLabel(d:Level,lang:Int):String=levelInfo.getJSONArray("names").getJSONArray(d.number-1).getString(lang)
     fun levelTip(d:Level,lang:Int):String=if(d.number<=9)reference.getJSONArray("tips").getJSONArray(d.number-1).getString(lang)else reference.getJSONObject("familyTips").getJSONArray(d.family).getString(lang)
     fun load(progress:(Int)->Unit,loadingArt:(Bitmap,Bitmap)->Unit){

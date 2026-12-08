@@ -1,8 +1,8 @@
-name: Fold Atlas v20 compact native build
+name: Fold Atlas v21 certified progressive campaign
 on:
   push:
     branches:
-      - native-v20
+      - native-v21
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,8 +20,18 @@ jobs:
           node game/export-native-assets.cjs
           npm install --ignore-scripts --no-audit --no-fund
           node game/build-v14.cjs --plain
+          node game/export-reference-v17.cjs --campaign-only
+          # Compile the actual engine and deterministic offline generator, no Android dependency.
+          if ! command -v kotlinc >/dev/null; then
+            curl -fsSL -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.1.20/kotlin-compiler-2.1.20.zip
+            unzip -q /tmp/kotlin.zip -d /tmp/atlas-kotlin
+            export PATH="/tmp/atlas-kotlin/kotlinc/bin:$PATH"
+          fi
+          kotlinc app/src/main/java/com/foldatlas/game/AtlasEngine.kt game/CampaignCompiler.kt -include-runtime -d /tmp/campaign.jar
+          mkdir -p dist
+          java -Xmx2g -cp /tmp/campaign.jar com.foldatlas.game.CampaignCompiler app/build/generated/nativeAssets/reference-campaign.tsv /tmp/certified-campaign.tsv dist/campaign-difficulty.csv
           node game/bake-reference-v16.cjs
-          node game/export-reference-v17.cjs
+          CERTIFIED_CAMPAIGN=/tmp/certified-campaign.tsv node game/export-reference-v17.cjs
           python -m pip install --quiet Pillow==11.3.0
           python game/optimize-native-assets.py
       - uses: actions/setup-java@v4
@@ -39,7 +49,7 @@ jobs:
       - name: Publish original reference screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: Fold-Atlas-v20-HTML-Reference
+          name: Fold-Atlas-v21-HTML-Reference
           path: dist/reference/
       - name: Compile native engine and replay all levels
         run: gradle --no-daemon :app:testReleaseUnitTest
@@ -47,7 +57,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Fold-Atlas-v20-Native-Tests
+          name: Fold-Atlas-v21-Native-Tests
           path: app/build/native-campaign-report.txt
           if-no-files-found: warn
       - name: Build R8-protected native APK and AAB
@@ -61,13 +71,14 @@ jobs:
           mkdir -p dist
           python -c 'import os,json; p="app/build/outputs/apk/release/app-release-unsigned.apk"; r=json.load(open("dist/size-report.json"));r["unsigned_apk_bytes"]=os.path.getsize(p);print(r);json.dump(r,open("dist/size-report.json","w"),indent=2)'
           keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/atlas-test.p12" -storetype PKCS12 -storepass android -keypass android -alias atlas-test -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Fold Atlas Native Test"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/atlas-test.p12" --ks-key-alias atlas-test --ks-pass pass:android --key-pass pass:android --out dist/Fold-Atlas-v20-Native-Reference-Test.apk "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Fold-Atlas-v20-Native-Reference-Test.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/atlas-test.p12" --ks-key-alias atlas-test --ks-pass pass:android --key-pass pass:android --out dist/Fold-Atlas-v21-Native-Reference-Test.apk "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Fold-Atlas-v21-Native-Reference-Test.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Fold-Atlas-v20-Native-Android
+          name: Fold-Atlas-v21-Native-Android
           path: |
-            dist/Fold-Atlas-v20-Native-Reference-Test.apk
+            dist/Fold-Atlas-v21-Native-Reference-Test.apk
             app/build/outputs/bundle/release/app-release.aab
             dist/size-report.json
+            dist/campaign-difficulty.csv
           if-no-files-found: error

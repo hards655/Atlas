@@ -27,6 +27,6 @@ class NativeCampaignTest {
         File("build/native-campaign-report.txt").apply{parentFile.mkdirs();writeText(report)}
         println(report)
         assertTrue(fails.take(5).joinToString("\n"),fails.isEmpty())
-        assertTrue("Difficulty must grow",counts[4]>counts[0])
+        assertTrue("Difficulty must grow in every 200-level band: "+counts.joinToString(),counts.toList().zipWithNext().all{it.second>it.first})
     }
 }

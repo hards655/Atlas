@@ -375,7 +375,7 @@ class AtlasView(context:Context):View(context){
         if(g.hintEnabled){
             val r=g.hint;val m=r?.moves?.firstOrNull()
             return when{
-                m==null->l("No safe route. Remove barriers or restart.","Немає безпечного шляху. Приберіть бар'єри.","Нет безопасного пути. Уберите барьеры или перезапустите.","没有安全路线，请移除障碍或重启。")
+                m==null->l("No safe route. Tap Restart to restore this chamber.","Немає шляху. Натисніть «Заново» для відновлення зали.","Нет безопасного пути. Нажмите «Заново», чтобы восстановить зал.","没有安全路线，点击重来恢复密室。")
                 m.mirror!=null->if(m.angle==90)l("Rotate mirror vertical; aim beyond it.","Поверніть дзеркало вертикально.","Поверните зеркало вертикально и цельтесь за него.","镜子转为垂直，瞄准后方。") else l("Rotate mirror horizontal; aim beyond it.","Поверніть дзеркало горизонтально.","Поверните зеркало горизонтально и цельтесь за него.","镜子转为水平，瞄准后方。")
                 m.timed->l("Tap the highlighted landing tile. The orb will wait.","Торкніться позначеної клітинки.","Нажмите выделенную клетку: сфера дождётся момента.","点击高亮落点，光球会等待。")
                 m.portal->l("Enter the paired portal.","Увійдіть у парний портал.","Войдите в парный портал.","进入配对传送门。")
@@ -408,7 +408,7 @@ class AtlasView(context:Context):View(context){
         for(i in keys.indices)relic(c,names[i],artNames[i],measured(keys[i]),enabled=i !in 3..4||selectedMirror!=null,selected=(i==1&&!barrierMode||i==2&&barrierMode)){dockAction(i,g)}
         if(g.won||g.lost){if(!savedResult){savedResult=true;if(g.won)store.win(g);screen="result"}}
     }
-    private fun dockAction(i:Int,g:Engine){when(i){0->start(g.level.number-1);1->barrierMode=false;2->barrierMode=true;3->selectedMirror?.let{g.rotate(it,-45)};4->selectedMirror?.let{g.rotate(it,45)};5->g.brake();6->{barrierMode=false;if(g.hintEnabled)g.hideHint()else g.requestHint()}}}
+    private fun dockAction(i:Int,g:Engine){when(i){0->start(g.level.number-1);1->barrierMode=false;2->barrierMode=true;3->selectedMirror?.let{g.rotate(it,-45)};4->selectedMirror?.let{g.rotate(it,45)};5->g.brake();6->{barrierMode=false;if(g.hintEnabled&&g.hint!=null)g.hideHint()else{if(g.requestHint()==null&&g.barriers.isNotEmpty()){g.barriers.toList().forEach{g.toggleBarrier(it)};g.requestHint()}}}}}
     private fun card(c:Canvas,kind:String){
         val g=e?:return;val d=g.level;backdrop(c,(d.number-1)/50);drawBoard(c,g);fill(c,0xb0030815.toInt(),0f,0f,W,H)
         val bw=min(W-36,580f);val x=(W-bw)/2;val left=x+20;val ww=bw-40;val col=theme("brass");val parch=theme("parch")

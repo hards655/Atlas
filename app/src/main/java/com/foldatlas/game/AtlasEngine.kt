@@ -76,8 +76,8 @@ object AtlasGenerator {
         val ch=index/50
         val r=Random((index+1)*73856093 xor ((attempt+1)*19349663))
         val family=families[(index+ch*3)%families.size]
-        val nx=when {ch<3->3;ch<10->4;else->5}
-        val ny=when {ch<2->2;ch<7->3;ch<15->4;else->5}
+        val nx=when {ch<2->3;ch<8->4;ch<17->5;else->if(attempt%3==0)6 else 5}
+        val ny=when {ch<2->2;ch<6->3;ch<12->4;else->5}
         val w=nx*4+1;val h=ny*4+1;val n=nx*ny
         val g=Array(h){CharArray(w){'#'}}
         val centers=List(n){Cell(2+4*(it%nx),2+4*(it/nx))}
@@ -90,8 +90,10 @@ object AtlasGenerator {
         val visited=mutableSetOf(root);val stack=mutableListOf(root);val edges=mutableListOf<Pair<Int,Int>>()
         fun link(a:Int,b:Int){adj[a].add(b);adj[b].add(a);edges.add(a to b)}
         while(visited.size<n){
-            val a=stack.last();val b=neighbors(a).filter{it !in visited}.randomOrNull(r)
-            if(b==null){stack.removeAt(stack.lastIndex);continue}
+            // DFS for deep chains; mixed growing-tree topology for branched chambers.
+            val a=if(attempt%4==1&&r.nextDouble()<.38)stack.random(r) else stack.last()
+            val b=neighbors(a).filter{it !in visited}.randomOrNull(r)
+            if(b==null){stack.remove(a);continue}
             visited.add(b);link(a,b);stack.add(b)
         }
         fun distances(start:Int):IntArray{
@@ -102,11 +104,15 @@ object AtlasGenerator {
         val dist=distances(root);val far=(0 until n).maxBy{dist[it]}
         val spine=mutableListOf<Pair<Int,Int>>();var a=far
         while(a!=root){val b=adj[a].first{dist[it]==dist[a]-1};spine.add(b to a);a=b};spine.reverse()
-        val gateCount=min(spine.size,when{ch<2->1;ch<5->2;ch<9->3;ch<14->4;ch<18->5;else->6})
+        val gateCount=min(spine.size,when{ch<1->1;ch<3->2;ch<6->3;ch<10->4;ch<14->5;ch<17->6;else->7})
         val gateKinds=mutableListOf(when(family){"mirror"->'M';"portal"->'T';"key"->'D';"laser","patrol"->'L';"prism"->'M';else->'M'})
-        val choices=listOf('M','T','L','D')
+        val choices=if(ch<3)listOf('M','T','L','D') else listOf('M','T','L','D','P')
         while(gateKinds.size<gateCount){val possible=choices.filter{(it!='D'||'D' !in gateKinds)&&(it!='T'||gateKinds.count{c->c=='T'}<3)};gateKinds.add(possible.random(r))}
-        if(family=="hybrid"&&gateCount>=3){gateKinds[0]='M';gateKinds[1]='T';gateKinds[2]='L'}
+        if(ch>=5&&gateCount>=4){gateKinds[0]='M';gateKinds[1]='T';gateKinds[2]='L';gateKinds[3]=if(attempt%2==0)'P' else 'D'
+            // Only one locked-door gate and no more than three distinct portal pairs.
+            var doors=0;var ports=0
+            for(j in gateKinds.indices){if(gateKinds[j]=='D'&&++doors>1)gateKinds[j]='M';if(gateKinds[j]=='T'&&++ports>3)gateKinds[j]='L'}
+        }
         val gates=linkedMapOf<Int,Char>()
         for(j in 0 until gateCount){val e=spine[((j+1)*spine.size/(gateCount+1)).coerceAtMost(spine.lastIndex)];gates[key(e.first,e.second)]=gateKinds[j]}
         // Every gate lies on the spanning tree. Extra edges only connect regions separated by no gate.
@@ -125,18 +131,19 @@ object AtlasGenerator {
                 'M'->put(middle,if(A.x==B.x)'-' else '|')
                 'D'->put(middle,'D')
                 'L'->put(middle,if(laser++%2==0)'L' else 'l')
+                'P'->put(middle,'P')
                 'T'->{val p=corners(u).first();val z=corners(v).first();val tag=tags[port++];put(p,tag);put(z,tag)}
                 else->{put(middle,'.');if(family=="rooms"&&r.nextBoolean()){val d=if(A.x==B.x)Cell(1,0) else Cell(0,1);put(middle+d,'.');put(middle+d*(-1),'.')}}
             }
         }
         put(centers[root],'S')
         if('D' in gates.values){val keyRoom=(0 until n).filter{component[it]==component[root]&&it!=root}.maxByOrNull{dist[it]};val p=keyRoom?.let{centers[it]}?:corners(root).first();put(p,'K')}
-        val count=min(n-1,3+ch/3+(if(family=="hybrid")1 else 0))
+        val count=min(n-1,2+ch/2+(if(family=="hybrid")1 else 0))
         val selected=mutableListOf(far)
         val allDist=List(n){distances(it)}
         val options=(0 until n).filter{it!=root&&it!=far}.shuffled(r).toMutableList()
         while(selected.size<count&&options.isNotEmpty()){val k=options.maxBy{v->dist[v]*2+selected.minOf{allDist[it][v]}*3+if(adj[v].size==1)3 else 0};selected.add(k);options.remove(k)}
-        val prismGoal=min(count,when{family=="prism"->2+ch/6;ch>=10->2+ch/9;ch>=3->1;else->0})
+        val prismGoal=min(count,when{family=="prism"->2+ch/5;ch>=12->4;ch>=7->2;ch>=3->1;else->0})
         var prism=0
         val protected=mutableSetOf<Cell>()
         for(k in selected){val center=centers[k];val p=if(tile(center)=='.')center else corners(k).firstOrNull()?:continue
@@ -158,8 +165,14 @@ object AtlasGenerator {
             }
         }
         val slots=centers.flatMap{c->listOf(Cell(-1,-1),Cell(1,-1),Cell(-1,1),Cell(1,1)).map{c+it}}.filter{tile(it) in ".#"&&it !in protected&&it !in guardCells&&it.distance(centers[root])>2}.shuffled(r).toMutableList()
-        val props=buildList{add('+');add('X');add('+');if(ch>=2)add('F');if(ch>=4){add('P');add('A')};if(ch>=6)add('G');if(ch>=8)add('B');if(ch>=10)add('V');if(ch>=13){add('X');add('P');add('+')};if(ch>=16){add('F');add('G')}}
+        val props=buildList{
+            add('+');if(ch>=1||index%3==0)add('X');add('+')
+            if(ch>=2)add('F');if(ch>=3){add('P');add('A')};if(ch>=5)add('G');if(ch>=6)add('B');if(ch>=8)add('V')
+            if(ch>=10){add('X');add('P');add('+');add('F')};if(ch>=14){add('G');add('B');add('V');add('X')};if(ch>=17){add('P');add('F');add('G');add('X')}
+        }
         for(c in props){if(slots.isEmpty())break;put(slots.removeAt(slots.lastIndex),c)}
+        // Never put collapsing floors, drains, or permanent spikes on obligatory graph connectors.
+        // Pressure/laser gates are instead bounded-duration crossings with safe landing cells.
         return Level(index+1,g.map{it.concatToString()},family, max(40,ceil((n*3.8+spine.size*3+gateCount*7+count*5)).toInt()),guards,max(2.3,3.5-ch*.05),spine.size,gates.size,n)
     }
     fun campaign(progress:(Int)->Unit={}):List<Level>{

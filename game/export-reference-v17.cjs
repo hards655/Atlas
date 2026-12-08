@@ -13,6 +13,22 @@ const dest=path.resolve(__dirname,'../app/build/generated/nativeAssets'),source=
  // Compact TSV has no Android-only parser requirements, and can be replayed on the JVM.
  const tsv=campaign.map(d=>[d.number,d.family,d.par,d.period,d.rooms,d.depth,d.gates,d.rows.join('/~'),d.guards.map(g=>[g.speed,g.rest||.55,g.offset||0,g.loop?1:0,g.path.map(p=>p.join(',')).join(':')].join(';')).join('|')].join('\t')).join('\n')+'\n';
  fs.writeFileSync(path.join(dest,'reference-campaign.tsv'),tsv);
+ // Stage 1 exports the nine original tutorials and baseline for the native compiler.
+ if(process.argv.includes('--campaign-only'))return;
+ if(process.env.CERTIFIED_CAMPAIGN){
+   const data=fs.readFileSync(process.env.CERTIFIED_CAMPAIGN,'utf8');
+   const rows=data.trimEnd().split('\n').map(line=>line.split('\t'));
+   if(rows.length!==1000)throw Error('Invalid certified campaign');
+   await page.evaluate(rows=>{
+     for(let i=9;i<rows.length;i++){
+       const r=rows[i],map=r[7].split('/~').join('\n'),guards=(r[8]||'').split('|').filter(Boolean).map(s=>{const [speed,rest,offset,loop,points]=s.split(';');return {speed:+speed,rest:+rest,offset:+offset,loop:loop==='1',path:points.split(':').map(p=>p.split(',').map(Number))}});
+       const intro=[];for(const [chars,key] of [['*','star'],['o','prism'],['/\\-|','mirror'],['123456','portal'],['K','key'],['D','door'],['Ll','laser'],['X','trap'],['C','charge'],['P','pulse'],['F','frost'],['V','drain'],['A','checkpoint'],['G','gravity'],['B','fragile']])if([...chars].some(c=>map.includes(c)))intro.push(key);
+       if(guards.length)intro.push('sentinel');
+       LEVELS[i]={...LEVELS[i],map,par:+r[2],laserPeriod:+r[3],sentinels:guards,intro,atlas13:{...LEVELS[i].atlas13,family:r[1],rooms:+r[4],depth:+r[5],gates:[]}};
+     }
+   },rows);
+   fs.writeFileSync(path.join(dest,'reference-campaign.tsv'),data);
+ }
  const dict=await page.evaluate(()=>({names:LEVELS.map((d,i)=>['en','uk','ru','zh'].map(l=>{const old=lang;lang=l;const n=levelName(i);lang=old;return n})),tips:LEVELS.map((d,i)=>d.intro)}));
  fs.writeFileSync(path.join(dest,'reference-levels.json'),JSON.stringify(dict));
  // Lossless static artwork: take the exact original canvas pixels for each map and deduplicate tiles.
