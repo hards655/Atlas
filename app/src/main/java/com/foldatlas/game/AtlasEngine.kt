@@ -324,21 +324,22 @@ class Engine(val level:Level,val mode:GameMode=GameMode.CAMPAIGN) {
     private class Graph(val root:Cell,val dist:Map<Cell,Int>,val prev:Map<Cell,Move>){
         fun route(end:Cell):Route?{val cost=dist[end]?:return null;val moves=mutableListOf<Move>();var p=end;while(p!=root){val m=prev[p]?:return null;moves.add(m);p=m.from};return Route(moves.asReversed(),cost)}
     }
-    private fun graph(root:Cell,allowTimed:Boolean):Graph{
+    private fun graph(root:Cell,allowTimed:Boolean,chargedOnly:Boolean=false):Graph{
         val d=hashMapOf(root to 0);val prev=hashMapOf<Cell,Move>();val q=PriorityQueue<Pair<Cell,Int>>(compareBy{it.second});q.add(root to 0)
-        while(q.isNotEmpty()){val (p,c)=q.poll();if(d[p]!=c)continue;for(e in edges(p,allowTimed)){val v=c+e.cost;if(v<(d[e.end]?:Int.MAX_VALUE)){d[e.end]=v;prev[e.end]=e;q.add(e.end to v)}}};return Graph(root,d,prev)
+        while(q.isNotEmpty()){val (p,c)=q.poll();if(d[p]!=c)continue;for(e in edges(p,allowTimed)){if(chargedOnly&&(e.timed||e.portal||e.mirror!=null||e.path.any{level.tile(it) in "VF"}))continue;val v=c+e.cost;if(v<(d[e.end]?:Int.MAX_VALUE)){d[e.end]=v;prev[e.end]=e;q.add(e.end to v)}}};return Graph(root,d,prev)
     }
     private fun chargeOK(r:Route?)=r!=null&&r.moves.all{!it.timed&&!it.portal&&it.mirror==null&&it.path.none{p->level.tile(p) in "VF"}}&&r.distance/SPEED<2.55
     fun suggest():Route?{
         if(won||lost)return null
         for(allow in listOf(false,true)){
             val g=graph(cell,allow);val options=mutableListOf<Route>();val sourceGraphs=hashMapOf<Cell,Graph>()
-            fun source(p:Cell)=sourceGraphs.getOrPut(p){graph(p,false)}
+            fun source(p:Cell)=sourceGraphs.getOrPut(p){graph(p,false,true)}
             fun add(r:Route?,purpose:String,extra:Int=0){if(r!=null&&r.moves.isNotEmpty())options.add(r.copy(cost=r.cost+extra,purpose=purpose))}
             for(p in targets){
                 val r=g.route(p)
                 if(level.tile(p)=='*'){add(r,"move");continue}
-                if(chargeOK(r)&&charge>(r?.distance?:0)/SPEED+.16){add(r,"move",-1);continue}
+                val charged=source(cell).route(p)
+                if(chargeOK(charged)&&charge>(charged?.distance?:0)/SPEED+.16){add(charged,"move",-1);continue}
                 for(c in specials.filter{level.tile(it)=='C'}){
                     val a=g.route(c)?:continue;val b=source(c).route(p)
                     if(chargeOK(b)&&b!=null)add(Route(a.moves+b.moves,a.cost+b.cost),"charge")
