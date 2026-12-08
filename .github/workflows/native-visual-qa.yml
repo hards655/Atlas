@@ -1,0 +1,91 @@
+name: Native v17 device screenshot QA
+on:
+  workflow_run:
+    workflows: ["Fold Atlas v17 visual-reference native build"]
+    types: [completed]
+    branches: [native-v17]
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: "Successful native v17 build run ID"
+        required: true
+        default: "47955325685"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Fold-Atlas-v17-Native-Android
+          run-id: ${{ github.event.workflow_run.id || inputs.build_run }}
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@v4
+        with:
+          name: Fold-Atlas-v17-HTML-Reference
+          run-id: ${{ github.event.workflow_run.id || inputs.build_run }}
+          github-token: ${{ github.token }}
+          path: reference
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -e
+            mkdir -p visual
+            apk="$(find native -name '*.apk' -print -quit)"
+            test -n "$apk"
+            adb shell wm size 390x844
+            adb shell wm density 160
+            adb install "$apk"
+            adb shell am start -W -n com.foldatlas.game/.MainActivity
+            sleep 8
+            adb exec-out screencap -p > visual/native-title.png
+            adb shell pidof com.foldatlas.game
+            adb shell input tap 110 324
+            sleep 1
+            adb exec-out screencap -p > visual/native-after-play.png
+            adb shell dumpsys activity activities > visual/activity.txt
+            adb logcat -d -s AndroidRuntime:E > visual/crashes.txt
+            if grep -q 'FATAL EXCEPTION' visual/crashes.txt; then cat visual/crashes.txt; exit 1; fi
+      - name: Quantify native versus browser title pixels
+        if: always()
+        run: |
+          python -m pip install --quiet pillow==11.3.0
+          python - <<'PY'
+          from PIL import Image, ImageChops, ImageStat
+          from pathlib import Path
+          import json
+          native=Path('visual/native-title.png')
+          ref=Path('reference/title-390x844.png')
+          if not native.is_file() or not ref.is_file(): raise SystemExit('Missing comparison screenshot')
+          a,b=[Image.open(x).convert('RGB') for x in (ref,native)]
+          if a.size!=b.size: raise SystemExit(f'Resolution mismatch: {a.size}, {b.size}')
+          d=ImageChops.difference(a,b)
+          stat=ImageStat.Stat(d)
+          exact=sum(1 for p in d.getdata() if p==(0,0,0))/(a.width*a.height)
+          result={'reference_size':a.size,'native_size':b.size,'mean_absolute_rgb_error':sum(stat.mean)/3,'exact_pixel_fraction':exact,'pixel_identical':exact==1}
+          d.save('visual/difference.png')
+          out=Image.new('RGB',(a.width*2,a.height));out.paste(a,(0,0));out.paste(b,(a.width,0));out.save('visual/side-by-side.png')
+          Path('visual/comparison.json').write_text(json.dumps(result,indent=2))
+          print(result)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Fold-Atlas-v17-Device-Visual-QA
+          path: visual/
+          if-no-files-found: warn
