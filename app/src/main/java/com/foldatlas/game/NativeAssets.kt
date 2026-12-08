@@ -26,6 +26,7 @@ class WorldArt(val context:Context){
     lateinit var layouts:JSONObject
     lateinit var titleLayouts:JSONObject
     lateinit var levelInfo:JSONObject
+    lateinit var boardInfo:JSONObject
     fun campaign(progress:(Int)->Unit):List<Level> = context.assets.open("reference-campaign.tsv").bufferedReader().use{ReferenceCampaign.read(it.readText(),progress)}
     private val atlasCache=object:android.util.LruCache<String,Bitmap>(10){}
     fun atlas(name:String):Bitmap {atlasCache.get(name)?.let{return it};val b=context.assets.open(name+".png").use{BitmapFactory.decodeStream(it)}?:error("Missing skin "+name);atlasCache.put(name,b);return b}
@@ -45,6 +46,7 @@ class WorldArt(val context:Context){
             if(file=="reference-layouts.json")layouts=JSONObject(data.toString(Charsets.UTF_8))
             if(file=="reference-title.json")titleLayouts=JSONObject(data.toString(Charsets.UTF_8))
             if(file=="reference-levels.json")levelInfo=JSONObject(data.toString(Charsets.UTF_8))
+            if(file=="reference-boards.json")boardInfo=JSONObject(data.toString(Charsets.UTF_8))
             if(file.endsWith(".png")&&!file.startsWith("ref-"))sprites[file.removeSuffix(".png")]=BitmapFactory.decodeByteArray(data,0,data.size)?:error("Invalid sprite")
             progress(++n*25/files.size)
         }

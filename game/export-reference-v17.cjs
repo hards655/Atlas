@@ -15,6 +15,46 @@ const dest=path.resolve(__dirname,'../app/build/generated/nativeAssets'),source=
  fs.writeFileSync(path.join(dest,'reference-campaign.tsv'),tsv);
  const dict=await page.evaluate(()=>({names:LEVELS.map((d,i)=>['en','uk','ru','zh'].map(l=>{const old=lang;lang=l;const n=levelName(i);lang=old;return n})),tips:LEVELS.map((d,i)=>d.intro)}));
  fs.writeFileSync(path.join(dest,'reference-levels.json'),JSON.stringify(dict));
+ // Lossless static artwork: take the exact original canvas pixels for each map and deduplicate tiles.
+ // Native Canvas reconstructs the board from these textures; nothing executes in a browser on Android.
+ const boardIndex=[];let totalTiles=0,totalUnique=0;
+ for(let ch=0;ch<20;ch++){
+ const out=await page.evaluate(ch=>{
+   const S=40,columns=32,perPage=1024,tiles=[],lookup=new Map(),maps=[];
+   const oldGame=game,oldScale=scale,oldW=board.width,oldH=board.height;
+   const hash=buf=>{let a=2166136261,b=5381;for(let j=0;j<buf.length;j++){a=Math.imul(a^buf[j],16777619);b=(Math.imul(b,33)^buf[j])|0}return a+':'+b};
+   const eq=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true};
+   for(let i=ch*50;i<ch*50+50;i++){
+    setTheme(i);const L=parseLevel(LEVELS[i]);game={idx:i,L,theme:THEME};scale=S;board.width=L.W*S;board.height=L.H*S;buildStatic();
+    const full=sctx.getImageData(0,0,stat.width,stat.height).data,stride=stat.width*4,indices=[];
+    for(let y=0;y<L.H;y++)for(let x=0;x<L.W;x++){
+      const raw=new Uint8ClampedArray(S*S*4);
+      for(let j=0;j<S;j++){const a=(y*S+j)*stride+x*S*4;raw.set(full.subarray(a,a+S*4),j*S*4)}
+      const key=hash(raw),same=lookup.get(key)||[];let n=same.find(k=>eq(raw,tiles[k]));
+      if(n===undefined){n=tiles.length;tiles.push(raw);same.push(n);lookup.set(key,same)}
+      indices.push(n);
+    }
+    // Reassemble and compare every pixel to the original image.
+    for(let y=0;y<L.H;y++)for(let x=0;x<L.W;x++){
+      const raw=tiles[indices[y*L.W+x]];
+      for(let j=0;j<S;j++){const a=(y*S+j)*stride+x*S*4;for(let k=0;k<S*4;k++)if(raw[j*S*4+k]!==full[a+k])throw Error('Pixel mismatch level '+(i+1))}
+    }
+    maps.push({w:L.W,h:L.H,tiles:indices});
+   }
+   const sheets=[];
+   for(let start=0;start<tiles.length;start+=perPage){
+     const count=Math.min(perPage,tiles.length-start),cv=document.createElement('canvas');cv.width=columns*S;cv.height=Math.ceil(count/columns)*S;
+     const c=cv.getContext('2d');for(let j=0;j<count;j++)c.putImageData(new ImageData(tiles[start+j],S,S),(j%columns)*S,Math.floor(j/columns)*S);
+     sheets.push(cv.toDataURL('image/png'));
+   }
+   game=oldGame;scale=oldScale;board.width=oldW;board.height=oldH;return {maps,sheets,unique:tiles.length,count:maps.reduce((n,m)=>n+m.tiles.length,0)};
+ },ch);
+ out.sheets.forEach((uri,n)=>fs.writeFileSync(path.join(dest,'ref-exact-'+ch+'-'+n+'.png'),Buffer.from(uri.split(',')[1],'base64')));
+ boardIndex.push(...out.maps);totalTiles+=out.count;totalUnique+=out.unique;console.log('Exact static pixels chapter',ch+1,':',out.unique,'unique of',out.count);
+ }
+ fs.writeFileSync(path.join(dest,'reference-boards.json'),JSON.stringify({unit:40,columns:32,perPage:1024,maps:boardIndex}));
+ console.log('1000 static boards pixel-verified at 40 px/tile; deduplicated',totalTiles,'tiles to',totalUnique);
+
  // Real HTML layout coordinates in portrait and landscape, with actual locale-dependent button widths.
  const layouts={};
  for(const [kind,width,height] of [['p',390,844],['l',1280,720]]){

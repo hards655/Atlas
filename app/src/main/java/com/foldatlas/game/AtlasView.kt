@@ -228,7 +228,7 @@ class AtlasView(context:Context):View(context){
         return RectF(x*sx,top,(x+w)*sx,top+h)
     }
     private fun title(c:Canvas){backdrop(c,store.last/50);if(referenceTitle(c))return;
-        backdrop(c,store.last/50);val bw=min(W-28,660f);val left=if(wide)max(24f,W*.06f)else 14f;val top=max(14f,(H-794)/2)-scroll;val x=left+20;val ww=bw-40;val cx=left+bw/2
+        val bw=min(W-28,660f);val left=if(wide)max(24f,W*.06f)else 14f;val top=max(14f,(H-794)/2)-scroll;val x=left+20;val ww=bw-40;val cx=left+bw/2
         skin(c,7,RectF(left,top,left+bw,top+794));val col=theme("brass");val parch=theme("parch")
         poly(c,listOf(cx to top-8,cx+8 to top,cx to top+8,cx-8 to top),parch);poly(c,listOf(cx to top+786,cx+8 to top+794,cx to top+802,cx-8 to top+794),parch)
         sprite(c,"logo",left+bw-47,top+51,56f);text(c,tr("tag").uppercase(),x,top+37,12f,col,false,true,ww-51)
@@ -292,8 +292,15 @@ class AtlasView(context:Context):View(context){
         else->l("Explore branches, collect all stars and prisms, and plan your route through the gates.","Досліджуйте відгалуження та зберіть усі цілі.","Исследуйте развилки, соберите все звёзды и призмы, спланируйте путь через врата.","探索分支、收集所有星星与棱镜，规划穿越门的路线。")
     }
     private fun makeBoard(d:Level):Bitmap{
-        val unit=64;val b=Bitmap.createBitmap(d.w*unit,d.h*unit,Bitmap.Config.ARGB_8888);val c=Canvas(b);val sheet=art.atlas("ref-tiles"+((d.number-1)/50));val dirs=listOf(Cell(0,-1),Cell(1,0),Cell(0,1),Cell(-1,0))
-        for(y in 0 until d.h)for(x in 0 until d.w){val p=Cell(x,y);var index=16+(x+y)%2;if(d.tile(p)=='#'){index=0;for((i,off)in dirs.withIndex())if(d.tile(p+off)=='#')index=index or (1 shl i)}else if(d.tile(p+Cell(0,-1))=='#')index+=2;val a=index%8*unit;val z=index/8*unit;tex(c,sheet,Rect(a,z,a+unit,z+unit),RectF((x*unit).toFloat(),(y*unit).toFloat(),((x+1)*unit).toFloat(),((y+1)*unit).toFloat()))};return b
+        val info=art.boardInfo;val unit=info.getInt("unit");val cols=info.getInt("columns");val perPage=info.getInt("perPage");val m=info.getJSONArray("maps").getJSONObject(d.number-1)
+        check(m.getInt("w")==d.w&&m.getInt("h")==d.h)
+        val indices=m.getJSONArray("tiles");val b=Bitmap.createBitmap(d.w*unit,d.h*unit,Bitmap.Config.ARGB_8888);val c=Canvas(b);val chapter=(d.number-1)/50
+        // Identical original static pixels (including chapter motifs, sparkle, bevel outlines and spawn).
+        for(y in 0 until d.h)for(x in 0 until d.w){
+            val n=indices.getInt(y*d.w+x);val p=n%perPage;val sheet=art.atlas("ref-exact-"+chapter+"-"+n/perPage)
+            val sx=p%cols*unit;val sy=p/cols*unit
+            tex(c,sheet,Rect(sx,sy,sx+unit,sy+unit),RectF((x*unit).toFloat(),(y*unit).toFloat(),((x+1)*unit).toFloat(),((y+1)*unit).toFloat()))
+        };return b
     }
     private fun posX(p:Cell)=boardX+(p.x+.5f)*tile
     private fun posY(p:Cell)=boardY+(p.y+.5f)*tile
@@ -308,7 +315,7 @@ class AtlasView(context:Context):View(context){
         val margin=if(wide)12f else 9f;skin(c,13,RectF(boardX-margin,boardY-margin,boardX+bw+margin,boardY+bh+margin))
         val bitmap=boardBitmap?:makeBoard(d).also{boardBitmap=it};paint.shader=null;paint.alpha=255;c.drawBitmap(bitmap,null,RectF(boardX,boardY,boardX+bw,boardY+bh),paint)
         val brass=theme("brass");val cyan=theme("cyan");val coral=theme("coral")
-        val spawn=d.spawn;circle(c,posX(spawn),posY(spawn),tile*.36f,alpha(brass,100),tile*.035f)
+        
         val px=posX(g.position);val py=posY(g.position)
         paint.shader=RadialGradient(px,py,tile*3.6f,intArrayOf(alpha(if(g.charge>0)blue else brass,63),0),null,Shader.TileMode.CLAMP);c.drawCircle(px,py,tile*3.6f,paint);paint.shader=null
         for(p in g.lasers){val on=g.laserOn(p);val x=posX(p);val y=posY(p);val horizontal=d.tile(p+Cell(-1,0))=='#'&&d.tile(p+Cell(1,0))=='#'
