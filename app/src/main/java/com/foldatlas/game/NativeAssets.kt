@@ -30,6 +30,8 @@ class WorldArt(val context:Context){
     private val atlasCache=object:android.util.LruCache<String,Bitmap>(10){}
     fun atlas(name:String):Bitmap {atlasCache.get(name)?.let{return it};val b=context.assets.open(name+".webp").use{BitmapFactory.decodeStream(it)}?:error("Missing skin "+name);atlasCache.put(name,b);return b}
     fun label(key:String,lang:Int):String=reference.getJSONObject("dict").optJSONArray(key)?.optString(lang,key)?:key
+    fun mechanics():List<String> = reference.getJSONArray("mechanics").let{a->List(a.length()){a.getString(it)}}
+    fun levelMechanics(d:Level):List<String> = levelInfo.getJSONArray("tips").getJSONArray(d.number-1).let{a->List(a.length()){a.getString(it)}}.filter{it in mechanics()}.distinct().take(5)
     fun levelLabel(d:Level,lang:Int):String=levelInfo.getJSONArray("names").getJSONArray(d.number-1).getString(lang)
     fun levelTip(d:Level,lang:Int):String=if(d.number<=9)reference.getJSONArray("tips").getJSONArray(d.number-1).getString(lang)else reference.getJSONObject("familyTips").getJSONArray(d.family).getString(lang)
     fun load(progress:(Int)->Unit,loadingArt:(Bitmap,Bitmap)->Unit){

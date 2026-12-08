@@ -14,8 +14,8 @@ android {
         applicationId = "com.foldatlas.game"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.0.19-native"
+        versionCode = 20
+        versionName = "1.0.20-native"
         buildConfigField("String", "ASSET_MANIFEST_SHA", "\"$assetHash\"")
     }
     buildFeatures { buildConfig = true }

@@ -26,7 +26,9 @@ class AtlasView(context:Context):View(context){
     private var dragX=0f;private var dragY=0f;private var downX=0f;private var downY=0f;private var dragged=false
     private var boardBitmap:Bitmap?=null
     private var darknessFog:DarknessFog?=null
-    private var lastTrail=0.0;private var trail=ArrayDeque<Triple<Vec,Double,Boolean>>()
+    private data class TrailPoint(val position:Vec,var life:Double,val charged:Boolean)
+    private var lastTrail=0.0;private var trail=ArrayDeque<TrailPoint>()
+    private val fx=AtlasEffects();private val mirrorAngles=mutableMapOf<Cell,Float>();private var doorOpening=0f
     private var lastEvent="";private var eventAt=0.0
     private data class Hit(val r:RectF,val action:()->Unit)
     private val hits=mutableListOf<Hit>()
@@ -100,6 +102,7 @@ class AtlasView(context:Context):View(context){
     private fun tr(k:String)=art.label(k,store.lang)
     private fun modeKey(m:GameMode)=if(m==GameMode.DARKNESS)"dark" else m.name.lowercase()
     private fun levelName(d:Level)=art.levelLabel(d,store.lang)
+    private fun mechIcon(c:Canvas,name:String,x:Float,y:Float,size:Float){val i=art.mechanics().indexOf(name);if(i<0)return;val b=art.atlas("ref-codex"+currentChapter());val a=i%5*96;val z=i/5*96;tex(c,b,Rect(a,z,a+96,z+96),RectF(x-size/2,y-size/2,x+size/2,y+size/2))}
     private fun tex(c:Canvas,b:Bitmap,s:Rect,d:RectF,a:Int=255){paint.shader=null;paint.style=Paint.Style.FILL;paint.alpha=a;c.drawBitmap(b,s,d,paint);paint.alpha=255}
     private fun skin(c:Canvas,i:Int,r:RectF,opacity:Int=255){
         if(r.width()<=0||r.height()<=0)return
@@ -199,8 +202,8 @@ class AtlasView(context:Context):View(context){
             val unit=min(78f,W*.20f);val size=unit*2.5f
             val frame=(t*3).toInt()%4
             line(c,a,flyY,b,flyY,alpha(blue,65),1f)
-            drawObjectFrame(c,sheet,37+frame,a,flyY,size)
-            drawObjectFrame(c,sheet,37+frame,b,flyY,size)
+            fx.portal(c,a,flyY,unit,4,t)
+            fx.portal(c,b,flyY,unit,4,t)
             val phase=(t/1.55)%2.0;val dir=if(phase<1)1 else -1
             val f=if(dir>0)phase else 2-phase
             val eased=f*f*(3-2*f)
@@ -279,16 +282,16 @@ class AtlasView(context:Context):View(context){
         refButton(c,l("Practice · all levels","Практика · усі рівні","Практика · все уровни","练习 · 全关卡")+(if(store.practice)" ✓" else ""),RectF(left,top+506,left+ww,top+550)){store.practice=!store.practice};refButton(c,tr("back"),RectF(left,top+562,left+126,top+606),5,"back"){screen=settingsBack};maxScroll=max(0f,656-H)
     }
     private fun codex(c:Canvas){
-        backdrop(c,store.last/50);fill(c,0xb0030815.toInt(),0f,0f,W,H);val bw=min(W-36,580f);val x=(W-bw)/2;val y=18f-scroll;val names=listOf("star","prism","mirror","trap","portal","sentinel","key","door","laser","charge","pulse","frost","drain","checkpoint","gravity","fragile")
+        backdrop(c,store.last/50);fill(c,0xb0030815.toInt(),0f,0f,W,H);val bw=min(W-36,580f);val x=(W-bw)/2;val y=18f-scroll;val names=art.mechanics()
         skin(c,8,RectF(x,y,x+bw,y+98+names.size*82+65));text(c,tr("relics"),x+20,y+47,26f,theme("parch"),false,true,bw-40)
-        for((i,k)in names.withIndex()){val z=y+68+i*82;val r=RectF(x+15,z,x+bw-15,z+75);if(r.bottom<0||r.top>H)continue;skin(c,10,r);val a=listOf("star","prism","orb","fire","water","fire","orb","ice","prism","water","fire","ice","prism","leaf","water","ice")[i];sprite(c,a,x+43,z+37,40f);text(c,tr(k),x+75,z+22,14f,theme("parch"),false,true,bw-100);leftWrap(c,tr(k+"D"),x+75,z+41,bw-100,12f,alpha(theme("parch"),190))}
+        for((i,k)in names.withIndex()){val z=y+68+i*82;val r=RectF(x+15,z,x+bw-15,z+75);if(r.bottom<0||r.top>H)continue;skin(c,10,r);mechIcon(c,k,x+43,z+37,48f);text(c,tr(k),x+75,z+22,14f,theme("parch"),false,true,bw-100);leftWrap(c,tr(k+"D"),x+75,z+41,bw-100,12f,alpha(theme("parch"),190))}
         refButton(c,tr("back"),RectF(x+20,y+78+names.size*82,x+150,y+122+names.size*82),5,"back"){screen="title"};maxScroll=max(0f,18+98+names.size*82+65-H)
     }
     private fun start(index:Int){
         if(index !in levels.indices)return
         val i=if(store.practice)index else min(index,store.unlocked)
         e=Engine(levels[i],store.mode);store.last=i;page=i/50;screen="intro";barrierMode=false;savedResult=false
-        zoom=1f;panX=0f;panY=0f;selectedMirror=null;trail.clear();lastTrail=0.0;accumulator=0.0;previous=0;lastEvent="";eventAt=0.0
+        zoom=1f;panX=0f;panY=0f;selectedMirror=null;trail.clear();fx.clear();mirrorAngles.clear();e?.mirrors?.forEach{(p,a)->mirrorAngles[p]=a.toFloat()};doorOpening=0f;lastTrail=0.0;accumulator=0.0;previous=0;lastEvent="";eventAt=0.0
         boardBitmap?.recycle();boardBitmap=null;darknessFog?.dispose();darknessFog=null
     }
     private fun guide(d:Level):String=when(d.family){
@@ -326,32 +329,45 @@ class AtlasView(context:Context):View(context){
         
         val px=posX(g.position);val py=posY(g.position)
         paint.shader=RadialGradient(px,py,tile*3.6f,intArrayOf(alpha(if(g.charge>0)blue else brass,63),0),null,Shader.TileMode.CLAMP);c.drawCircle(px,py,tile*3.6f,paint);paint.shader=null
-        for(p in g.lasers){val on=g.laserOn(p);val x=posX(p);val y=posY(p);val horizontal=d.tile(p+Cell(-1,0))=='#'&&d.tile(p+Cell(1,0))=='#'
-            val a=if(horizontal)tile*.5f else 0f;val b=if(horizontal)0f else tile*.5f
-            if(on)line(c,x-a,y-b,x+a,y+b,alpha(coral,100),tile*.17f)
-            line(c,x-a,y-b,x+a,y+b,if(on)0xffffc8b1.toInt() else alpha(coral,100),tile*(if(on).045f else .018f))
+        val ink=theme("ink");val parch=theme("parch")
+        for(p in g.lasers){
+            val horizontal=d.tile(p+Cell(-1,0))=='#'&&d.tile(p+Cell(1,0))=='#'
+            val period=d.laserPeriod;val phase=(g.time+if(d.tile(p)=='l')period/2 else 0.0)%period
+            val off=if(horizontal)Cell(1,0)else Cell(0,1)
+            val endA=d.tile(Cell(p.x-off.x,p.y-off.y)) !in "Ll";val endB=d.tile(Cell(p.x+off.x,p.y+off.y)) !in "Ll"
+            fx.laser(c,posX(p),posY(p),tile,horizontal,g.laserOn(p),phase>period-.45,endA,endB,coral,brass,t,p.x)
         }
-        for(p in g.portals.keys){val tag=(d.tile(p)-'1').coerceIn(0,5);objectArt(c,25+tag*4+((t*3).toInt()%4),posX(p),posY(p))}
-        for(p in d.cells("D"))if(!g.key)objectArt(c,14,posX(p),posY(p))
-        for(p in g.traps)objectArt(c,6+(t*5).toInt()%4,posX(p),posY(p))
-        for(p in g.specials){val index=when(d.tile(p)){'C'->15;'P'->if(g.pulseOn(p))16 else 17;'F'->18;'V'->19;'A'->20;'G'->21;'B'->if(p in g.broken)24 else if(p in g.cracked)23 else 22;else->15};objectArt(c,index,posX(p),posY(p))}
-        for(p in g.bonuses)objectArt(c,11,posX(p),posY(p));for(p in g.keys)objectArt(c,10,posX(p),posY(p))
-        for(p in g.targets)objectArt(c,if(d.tile(p)=='o')if(g.charge>0)2 else 1 else 0,posX(p),posY(p)+(sin(t*3+p.x)*tile*.025).toFloat())
-        for((p,angle) in g.mirrors){objectArt(c,5,posX(p),posY(p),angle.toFloat());if(p==selectedMirror)circle(c,posX(p),posY(p),tile*.47f,brass,tile*.025f)}
-        for(p in g.barriers)objectArt(c,12,posX(p),posY(p));for(s in d.guards){val p=s.at(g.time);val z=s.at(g.time+.04);objectArt(c,13,posX(p),posY(p),(atan2(z.y-p.y,z.x-p.x)*180/PI).toFloat())}
+        for(p in g.portals.keys)fx.portal(c,posX(p),posY(p),tile,d.tile(p)-'0',t)
+        for(p in d.cells("D"))fx.door(c,posX(p),posY(p),tile,brass,ink,theme("ink3"),doorOpening)
+        for(p in g.traps)fx.trap(c,posX(p),posY(p),tile,coral,ink,t)
+        for(p in g.specials){if(d.tile(p)=='G'){fx.gravity(c,posX(p),posY(p),tile,t);continue};val index=when(d.tile(p)){'C'->15;'P'->if(g.pulseOn(p))16 else 17;'F'->18;'V'->19;'A'->20;'B'->if(p in g.broken)24 else if(p in g.cracked)23 else 22;else->15};objectArt(c,index,posX(p),posY(p));if(d.tile(p)=='A'&&g.respawn==p)text(c,"✓",posX(p),posY(p)+tile*.36f,tile*.16f,parch,bold=true)}
+        for(p in g.bonuses)fx.bonus(c,posX(p),posY(p),tile,brass,parch,t,p.x+.5)
+        for(p in g.keys)fx.key(c,posX(p),posY(p),tile,brass,t)
+        for(p in g.targets)objectArt(c,if(d.tile(p)=='o')if(g.charge>0)2 else 1 else 0,posX(p),posY(p)+if(d.tile(p)=='*')(sin(t*3)*tile*.025).toFloat()else 0f)
+        for((p,angle) in g.mirrors){objectArt(c,5,posX(p),posY(p),mirrorAngles[p]?:angle.toFloat());if(p==selectedMirror)fx.selection(c,posX(p),posY(p),tile,brass,t)}
+        for(p in g.barriers)objectArt(c,12,posX(p),posY(p))
+        for(s in d.guards){val p=s.at(g.time);val z=s.at(g.time+.04);val dx=z.x-p.x;val dy=z.y-p.y;val len=hypot(dx,dy).coerceAtLeast(.00001);fx.guard(c,posX(p),posY(p),tile,coral,ink,parch,dx/len,dy/len,t)}
         g.hint?.let{route->var last=g.position;for(m in route.moves){for(p in m.path){val p2=p.center();if(last.distance(p2)<=8&&(!m.portal||last.distance(p2)<=1.6)){
-            paint.style=Paint.Style.STROKE;paint.strokeWidth=tile*.035f;paint.color=alpha(brass,180);paint.pathEffect=DashPathEffect(floatArrayOf(tile*.1f,tile*.1f),0f);c.drawLine(posX(last),posY(last),posX(p2),posY(p2),paint);paint.pathEffect=null;paint.style=Paint.Style.FILL};last=p2}}
+            paint.style=Paint.Style.STROKE;paint.strokeWidth=tile*.035f;paint.color=alpha(brass,180);paint.pathEffect=DashPathEffect(floatArrayOf(tile*.1f,tile*.1f),(-t*tile*.6).toFloat());c.drawLine(posX(last),posY(last),posX(p2),posY(p2),paint);paint.pathEffect=null;paint.style=Paint.Style.FILL};last=p2}}
             route.moves.firstOrNull()?.let{m->circle(c,posX(m.aim),posY(m.aim),tile*(.34f+.03f*sin(t*5).toFloat()),gold,tile*.045f);m.mirror?.let{p->circle(c,posX(p),posY(p),tile*.43f,blue,tile*.03f)}}
         }
-        g.goal?.let{p->line(c,px,py,posX(p),posY(p),alpha(cream,65),tile*.02f)}
-        var last:Triple<Vec,Double,Boolean>?=null
-        for(tr in trail){last?.let{a->if(a.first.distance(tr.first)<1.8){val f=((tr.second+2.4-g.time)/2.4).coerceIn(0.0,1.0).toFloat();val col=if(tr.third)blue else brass;line(c,posX(a.first),posY(a.first),posX(tr.first),posY(tr.first),alpha(col,(150*f).toInt()),tile*(.025f+.045f*f));line(c,posX(a.first),posY(a.first),posX(tr.first),posY(tr.first),alpha(cream,(60*f).toInt()),tile*.015f)}};last=tr}
+        g.goal?.let{p->
+            paint.style=Paint.Style.STROKE;paint.strokeWidth=tile*.03f;paint.color=alpha(parch,77);paint.pathEffect=DashPathEffect(floatArrayOf(tile*.12f,tile*.1f),0f)
+            c.drawLine(px,py,posX(p),posY(p),paint);paint.pathEffect=DashPathEffect(floatArrayOf(tile*.08f,tile*.08f),(t*tile*.32).toFloat());paint.color=alpha(parch,153);c.drawCircle(posX(p),posY(p),tile*.16f,paint);paint.pathEffect=null;paint.style=Paint.Style.FILL
+        }
+        var last:TrailPoint?=null
+        paint.xfermode=PorterDuffXfermode(PorterDuff.Mode.ADD)
+        for(tr in trail){last?.let{a->if(a.position.distance(tr.position)<1.8){val f=(tr.life/2.5).coerceIn(0.0,1.0).toFloat();val col=if(tr.charged)blue else brass;line(c,posX(a.position),posY(a.position),posX(tr.position),posY(tr.position),alpha(col,(255*.16*f).toInt()),tile*.19f*(.58f*f+.14f));line(c,posX(a.position),posY(a.position),posX(tr.position),posY(tr.position),alpha(Color.WHITE,(255*.12*f).toInt()),tile*.19f*(.15f*f+.03f))}};last=tr}
+        paint.xfermode=null
+        fx.draw(c,boardX,boardY,tile)
         if(g.mode==GameMode.DARKNESS){
             val fog=darknessFog?:DarknessFog(d.w,d.h).also{darknessFog=it}
             fog.update(g.position.x,g.position.y)
             fog.draw(c,RectF(boardX,boardY,boardX+d.w*tile,boardY+d.h*tile),px,py,tile,if(g.charge>0)blue else brass,!g.lost)
         }
-        if(!g.lost){objectArt(c,if(g.charge>0)4 else 3,px,py,0f,if(g.inv>0&&sin(t*14)<0)130 else 255);if(g.charge>0){paint.style=Paint.Style.STROKE;paint.strokeWidth=tile*.035f;paint.color=blue;paint.pathEffect=DashPathEffect(floatArrayOf(tile*.1f,tile*.07f),(t*tile*.4).toFloat());c.drawCircle(px,py,tile*.33f,paint);paint.pathEffect=null;paint.style=Paint.Style.FILL}}
+        if(!g.lost){objectArt(c,if(g.charge>0)4 else 3,px,py,0f,if(g.inv>0)((if(g.mode==GameMode.DARKNESS).78+.22*abs(sin(t*14)) else .35+.65*abs(sin(t*14)))*255).toInt() else 255);if(g.charge>0){paint.style=Paint.Style.STROKE;paint.strokeWidth=tile*.035f;paint.color=blue;paint.pathEffect=DashPathEffect(floatArrayOf(tile*.1f,tile*.07f),(t*tile*.4).toFloat());c.drawCircle(px,py,tile*.33f,paint);paint.pathEffect=null;paint.style=Paint.Style.FILL}}
+        if(g.mode!=GameMode.DARKNESS&&screen=="game"){val s=d.spawn;fx.veil(c,RectF(boardX,boardY,boardX+bw,boardY+bh),posX(s),posY(s),tile)}
+        if(fx.flash>0)fill(c,alpha(coral,(255*fx.flash*.32).toInt()),boardX,boardY,boardX+bw,boardY+bh)
         c.restore()
     }
     private fun hintText(g:Engine):String{
@@ -396,13 +412,13 @@ class AtlasView(context:Context):View(context){
     private fun card(c:Canvas,kind:String){
         val g=e?:return;val d=g.level;backdrop(c,(d.number-1)/50);drawBoard(c,g);fill(c,0xb0030815.toInt(),0f,0f,W,H)
         val bw=min(W-36,580f);val x=(W-bw)/2;val left=x+20;val ww=bw-40;val col=theme("brass");val parch=theme("parch")
-        val mechs=buildList<Pair<String,String>>{if(d.cells("*").isNotEmpty())add("star" to "star");if(d.cells("o").isNotEmpty())add("prism" to "prism");if(d.cells("-|/\\").isNotEmpty())add("mirror" to "orb");if(d.cells("X").isNotEmpty())add("trap" to "fire");if(d.guards.isNotEmpty())add("sentinel" to "fire");if(d.cells("123456").isNotEmpty())add("portal" to "water");if(d.cells("K").isNotEmpty())add("key" to "orb");if(d.cells("C").isNotEmpty())add("charge" to "water");if(d.cells("Ll").isNotEmpty())add("laser" to "prism")}.take(5)
+        val mechs=art.levelMechanics(d)
         val height=if(kind=="intro")max(350f,328f+mechs.size*66)else if(kind=="pause")300f else 440f
         val y=max(18f,(H-height)/2)-scroll;skin(c,8,RectF(x,y,x+bw,y+height));text(c,(tr("chapter")+" "+((d.number-1)/50+1)+" · "+tr("level")+" "+d.number+" · "+tr(modeKey(g.mode))).uppercase(),left,y+32,10.5f,col,false,true,ww)
         when(kind){
             "intro"->{text(c,levelName(d),left,y+70,30f,parch,false,true,ww);leftWrap(c,tr(modeKey(g.mode)+"D"),left,y+97,ww,13f,alpha(parch,185))
                 val tip=RectF(left,y+132,left+ww,y+225);skin(c,10,tip);text(c,tr("tip").uppercase(),left+10,y+151,11f,col,false,true);leftWrap(c,art.levelTip(d,store.lang),left+10,y+170,ww-20,13f,parch)
-                for((i,m)in mechs.withIndex()){val z=y+235+i*66;skin(c,10,RectF(left,z,left+ww,z+59));sprite(c,m.second,left+29,z+29,43f);text(c,tr(m.first),left+58,z+20,14f,parch,false,true,ww-70);leftWrap(c,tr(m.first+"D"),left+58,z+37,ww-70,11f,alpha(parch,180))}
+                for((i,m)in mechs.withIndex()){val z=y+235+i*66;skin(c,10,RectF(left,z,left+ww,z+59));mechIcon(c,m,left+29,z+29,43f);text(c,tr(m),left+58,z+20,14f,parch,false,true,ww-70);leftWrap(c,tr(m+"D"),left+58,z+37,ww-70,11f,alpha(parch,180))}
                 val bottom=y+239+mechs.size*66;text(c,tr("par")+": "+fmt(d.par.toDouble()),left,bottom+13,12f,col,false);refButton(c,tr("begin"),RectF(left,bottom+24,left+ww*.58f,bottom+68),5,"play"){screen="game";previous=0L};refButton(c,tr("atlas"),RectF(left+ww*.60f,bottom+24,left+ww,bottom+68),4,"map"){screen="atlas"}}
             "pause"->{text(c,tr("pause"),left,y+77,34f,parch,false,true);refButton(c,tr("resume"),RectF(left,y+100,left+ww,y+145),5,"play"){screen="game";previous=0};refButton(c,tr("restart"),RectF(left,y+155,left+ww/2-4,y+200),4,"redo"){start(d.number-1)};refButton(c,tr("settings"),RectF(left+ww/2+4,y+155,left+ww,y+200),4,"settings"){settingsBack="pause";screen="settings"};refButton(c,tr("atlas"),RectF(left,y+210,left+ww,y+255),4,"map"){screen="atlas"}}
             else->{text(c,tr(if(g.won)"victory" else "defeat"),left,y+77,30f,parch,false,true,ww);for(i in 0..2)sprite(c,"star",W/2+(i-1)*65,y+137,if(i==1)72f else 56f,if(i<g.stars())255 else 65)
@@ -416,10 +432,27 @@ class AtlasView(context:Context):View(context){
         super.onDraw(canvas);if(width<=0||height<=0)return
         val now=System.nanoTime();val dt=if(previous==0L)0.0 else ((now-previous)/1e9).coerceIn(0.0,.05);previous=now
         if(!suspended)t+=dt
-        if(screen=="game"&&!suspended){e?.let{g->accumulator+=dt;while(accumulator>=1.0/120){g.step(1.0/120);accumulator-=1.0/120}
-            if(g.moving&&g.time-lastTrail>.032){trail.addLast(Triple(g.position,g.time,g.charge>0));lastTrail=g.time}
-            while(trail.isNotEmpty()&&(trail.size>80||g.time-trail.first().second>2.4))trail.removeFirst()
-            val event=g.consumeEvent();if(event.isNotEmpty()){if(event!=lastEvent||t-eventAt>.10){audio.play(event);lastEvent=event;eventAt=t};if(event=="portal"||event=="hurt")trail.clear()}
+        if(screen=="game"&&!suspended){e?.let{g->
+            val oldScore=g.score;val oldCharge=g.charge;val oldPos=g.position;val oldLives=g.lives
+            var portal=false;var mirror=false;var wall=false
+            accumulator+=dt;while(accumulator>=1.0/120){
+                val old=g.position;g.step(1.0/120);accumulator-=1.0/120
+                val event=g.consumeEvent()
+                if(event.isNotEmpty()&&(event!=lastEvent||t-eventAt>.10)){audio.play(event);lastEvent=event;eventAt=t}
+                if(event=="portal"||old.distance(g.position)>1.8){portal=true;trail.clear();fx.burst(old,blue,12);fx.burst(g.position,blue,12)}
+                if(event=="mirror")mirror=true
+                if(event=="wall")wall=true
+            }
+            if(mirror||g.charge>oldCharge+.3)fx.burst(g.position,blue,10,2.0)
+            if(wall&&t-eventAt<.12)fx.burst(g.position,cream,4,1.4,.03)
+            if(g.lives<oldLives){fx.damage(g.damageAt?:oldPos,theme("coral"));trail.clear()}
+            if(g.score>oldScore){fx.burst(g.position,if(g.charge>0)blue else theme("brass"));fx.points(g.position,g.score-oldScore,theme("parch"))}
+            for((cell,angle) in g.mirrors){val old=mirrorAngles[cell]?:angle.toFloat();val delta=((angle-old+270f)%180f)-90f;mirrorAngles[cell]=old+delta*min(1f,(dt*14).toFloat())}
+            if(g.key)doorOpening=min(1f,doorOpening+(dt*1.6).toFloat())
+            for(tr in trail)tr.life-=dt*(if(g.moving).42 else 1.05)
+            if(g.moving&&g.time-lastTrail>.032){trail.addLast(TrailPoint(g.position,2.5,g.charge>0));lastTrail=g.time}
+            while(trail.isNotEmpty()&&(trail.size>78||trail.first().life<=0))trail.removeFirst()
+            fx.update(dt)
         }}else accumulator=0.0
         ui=(if(width>height)min(width/1100f,height/650f)else width/390f).coerceAtLeast(.3f);W=width/ui;H=height/ui;if(oldScreen!=screen){scroll=0f;maxScroll=0f;oldScreen=screen};canvas.save();canvas.scale(ui,ui);hits.clear()
         when(screen){
@@ -450,6 +483,6 @@ class AtlasView(context:Context):View(context){
     override fun performClick():Boolean{super.performClick();return true}
     fun suspendGame(){suspended=true;if(screen=="game")screen="pause";audio.pause();store.persist()}
     fun resumeGame(){suspended=false;previous=0;if(levels.isNotEmpty())audio.resume();invalidate()}
-    fun dispose(){disposed=true;audio.destroy();boardBitmap?.recycle()}
+    fun dispose(){disposed=true;audio.destroy();boardBitmap?.recycle();darknessFog?.dispose();darknessFog=null}
     fun back():Boolean{when(screen){"game"->screen="pause";"pause"->screen="game";"settings"->screen=settingsBack;"atlas","codex"->screen="title";"intro","result"->screen="atlas";"title"->return false;"loading"->return false;else->return false};invalidate();return true}
 }

@@ -12,7 +12,7 @@ const write=(name,uri)=>fs.writeFileSync(path.join(dest,name),Buffer.from(uri.sp
  const p=await b.newPage({viewport:{width:640,height:720},deviceScaleFactor:1});
  await p.goto(pathToFileURL(source).href);
  await p.waitForFunction(()=>document.getElementById('atlasLoader')?.hidden===true,{},{timeout:60000});
- const dictionary=await p.evaluate(()=>({dict:DICT,names:NAMES,families:ATLAS_FAMILY_NAMES,tips:TUTORIALS,familyTips:ATLAS_FAMILY_TIPS}));
+ const dictionary=await p.evaluate(()=>({dict:DICT,names:NAMES,families:ATLAS_FAMILY_NAMES,tips:TUTORIALS,familyTips:ATLAS_FAMILY_TIPS,mechanics:introKeys}));
  fs.writeFileSync(path.join(dest,'reference-text.json'),JSON.stringify(dictionary));
  const iconNames=['play','map','back','next','redo','ccw','cw','pause','settings','compass','sound','mute','moon','lock'];
  const icons=await p.evaluate(async(names)=>{
@@ -48,6 +48,20 @@ const write=(name,uri)=>fs.writeFileSync(path.join(dest,name),Buffer.from(uri.sp
    game=old;return {tiles:tileSheet.toDataURL('image/png'),objects:obj.toDataURL('image/png')};
   },ch);
   write('ref-tiles'+ch+'.png',a.tiles);write('ref-objects'+ch+'.png',a.objects);
+  const codex=await p.evaluate(ch=>{
+   setTheme(ch*50);
+   const sheet=document.createElement('canvas');sheet.width=5*96;sheet.height=4*96;
+   const c=sheet.getContext('2d'),seen=new Set();
+   if(introKeys.length!==20||new Set(introKeys).size!==20)throw Error('Expected all twenty original codex entries');
+   for(const [i,name] of introKeys.entries()){
+    const cv=document.createElement('canvas');drawMech(cv,name);
+    const png=cv.toDataURL();if(seen.has(png))throw Error('Duplicate codex icon: '+name);seen.add(png);
+    const rgba=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;
+    if(!rgba.some((v,i)=>i%4===3&&v>0))throw Error('Blank codex icon: '+name);
+    c.drawImage(cv,i%5*96,Math.floor(i/5)*96,96,96);
+   }
+   return sheet.toDataURL('image/png');
+  },ch);write('ref-codex'+ch+'.png',codex);
   // Render actual CSS controls onto transparent atlas; Kotlin uses these as nine-slice skins.
   await p.evaluate(ch=>{
    setTheme(ch*50);

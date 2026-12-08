@@ -6,3 +6,6 @@ The startup screen uses the exact same verified original orb and charge-portal f
 
 ## v19
 Removed unused v17 baked title panels and redundant tile atlases. Pixel-exact lossless WebP packing of remaining atlases with decoded RGBA equality check. Darkness uses the original 32px/cell radial fog, explored-area memory and separate alpha compositing buffer. No changes to level maps or physics.
+
+## v20
+All 20 original Codex illustrations exported from drawMech, per theme, validated nonempty and unique. Intro cards reuse the same icons and original intro data. Continuous Kotlin animations for portal rings, traps, sentinel eyes, key/bonus, gravity, laser warning and doors; eased mirrors, particles, score floaters, animated target marker, fading trail and initial chamber reveal. No change to puzzle physics, compact menu, fog or protected saves. No additional frame sequences for these continuous effects.
