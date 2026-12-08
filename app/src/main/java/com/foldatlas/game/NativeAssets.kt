@@ -23,10 +23,14 @@ class WorldArt(val context:Context){
     private val hallCache=object:android.util.LruCache<Int,Bitmap>(2){}
     fun hall(ch:Int):Bitmap {hallCache.get(ch)?.let{return it};val b=context.assets.open("hall"+ch+".jpg").use{BitmapFactory.decodeStream(it)}?:error("Missing hall");hallCache.put(ch,b);return b}
     lateinit var reference:JSONObject
+    lateinit var layouts:JSONObject
+    lateinit var titleLayouts:JSONObject
+    lateinit var levelInfo:JSONObject
+    fun campaign(progress:(Int)->Unit):List<Level> = context.assets.open("reference-campaign.tsv").bufferedReader().use{ReferenceCampaign.read(it.readText(),progress)}
     private val atlasCache=object:android.util.LruCache<String,Bitmap>(10){}
     fun atlas(name:String):Bitmap {atlasCache.get(name)?.let{return it};val b=context.assets.open(name+".png").use{BitmapFactory.decodeStream(it)}?:error("Missing skin "+name);atlasCache.put(name,b);return b}
     fun label(key:String,lang:Int):String=reference.getJSONObject("dict").optJSONArray(key)?.optString(lang,key)?:key
-    fun levelLabel(d:Level,lang:Int):String=if(d.number<=9)reference.getJSONArray("names").getJSONArray(d.number-1).getString(lang) else reference.getJSONObject("families").getJSONArray(d.family).getString(lang)+" · "+d.number.toString().padStart(3,'0')
+    fun levelLabel(d:Level,lang:Int):String=levelInfo.getJSONArray("names").getJSONArray(d.number-1).getString(lang)
     fun levelTip(d:Level,lang:Int):String=if(d.number<=9)reference.getJSONArray("tips").getJSONArray(d.number-1).getString(lang)else reference.getJSONObject("familyTips").getJSONArray(d.family).getString(lang)
     fun load(progress:(Int)->Unit){
         val raw=context.assets.open("integrity.json").use{it.readBytes()}
@@ -38,6 +42,9 @@ class WorldArt(val context:Context){
             check(sha(data)==manifest.getString(file)){"Damaged asset: "+file}
             if(file=="worlds.json")worlds=JSONObject(data.toString(Charsets.UTF_8))
             if(file=="reference-text.json")reference=JSONObject(data.toString(Charsets.UTF_8))
+            if(file=="reference-layouts.json")layouts=JSONObject(data.toString(Charsets.UTF_8))
+            if(file=="reference-title.json")titleLayouts=JSONObject(data.toString(Charsets.UTF_8))
+            if(file=="reference-levels.json")levelInfo=JSONObject(data.toString(Charsets.UTF_8))
             if(file.endsWith(".png")&&!file.startsWith("ref-"))sprites[file.removeSuffix(".png")]=BitmapFactory.decodeByteArray(data,0,data.size)?:error("Invalid sprite")
             progress(++n*25/files.size)
         }

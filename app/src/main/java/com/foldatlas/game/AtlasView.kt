@@ -40,8 +40,8 @@ class AtlasView(context:Context):View(context){
         isFocusable=true;isClickable=true;setLayerType(LAYER_TYPE_HARDWARE,null)
         Thread{
             try{
-                val campaign=AtlasGenerator.campaign{n->if(n%10==0||n==1000)post{if(!disposed){loadingCount=n;progress=(n*.085).toInt();invalidate()}}}
-                art.load{p->post{if(!disposed){progress=85+p*14/100;invalidate()}}}
+                art.load{p->post{if(!disposed){progress=p*85/100;invalidate()}}}
+                val campaign=art.campaign{n->if(n%10==0||n==1000)post{if(!disposed){loadingCount=n;progress=85+n*14/1000;invalidate()}}}
                 audio.load()
                 post{if(!disposed){levels=campaign;progress=100;page=store.last/50;screen="title";if(!suspended)audio.resume();invalidate()}}
             }catch(ex:Exception){post{if(!disposed){errorMessage=ex.message?:"Loading error";screen="error";invalidate()}}}
@@ -191,10 +191,43 @@ class AtlasView(context:Context):View(context){
         orb(c,px,cy+12,11f,true)
         val y=cy+75;for(i in 0..20)line(c,a+(b-a)*i/20,y-8,a+(b-a)*i/20,y+5,if(i<=progress/5)blue else alpha(cream,55),if(i%5==0)2f else 1f)
         line(c,a,y+6,a+(b-a)*progress/100f,y+6,blue,2f)
-        text(c,if(progress<85)l("Folding chambers","Створюємо зали","Создаём залы","构建殿堂")+" · "+loadingCount+"/1000" else l("Preparing light & textures","Готуємо текстури","Готовим текстуры","准备光影与纹理"),cx,y+29,12f)
+        text(c,if(progress>=85)l("Folding chambers","Створюємо зали","Создаём залы","构建殿堂")+" · "+loadingCount+"/1000" else l("Preparing light & textures","Готуємо текстури","Готовим текстуры","准备光影与纹理"),cx,y+29,12f)
         text(c,"$progress%",cx,y+59,22f,blue,bold=true)
     }
-    private fun title(c:Canvas){
+    private fun referenceTitle(c:Canvas):Boolean{
+        // Actual rendered title art in the initial state; all hit zones are original DOM measurements.
+        // Dynamic progression or modified settings use the live native title renderer below.
+        if(wide||store.mode!=GameMode.CAMPAIGN||!store.sound||!store.music||store.practice||store.totalStars()!=0)return false
+        val ch=store.last/50;val name="ref-title-"+ch+"-"+store.lang
+        val meta=art.titleLayouts.optJSONObject(name)?:return false
+        val b=art.atlas(name);val panelW=meta.getDouble("w").toFloat();val panelH=meta.getDouble("h").toFloat()
+        val k=min(1f,(W-28)/panelW);val pw=panelW*k;val ph=panelH*k;val x=(W-pw)/2;val y=max(12f,(H-ph)/2)-scroll
+        tex(c,b,Rect(0,0,b.width,b.height),RectF(x,y,x+pw,y+ph))
+        val controls=meta.getJSONArray("controls")
+        for(i in 0 until controls.length()){val o=controls.getJSONObject(i);val r=o.getJSONArray("rect");val a=r.getDouble(0).toFloat()*k;val z=r.getDouble(1).toFloat()*k;val w=r.getDouble(2).toFloat()*k;val h=r.getDouble(3).toFloat()*k;val id=o.getString("id")
+            hits.add(Hit(RectF(x+a,y+z,x+a+w,y+z+h)){
+                when(id){
+                    "playBtn"->start(min(store.last,store.unlocked))
+                    "mapBtn"->{page=store.last/50;screen="atlas"}
+                    "titleSound"->store.sound=!store.sound
+                    "titleMusic"->{store.music=!store.music;if(store.music)audio.resume()else audio.pause()}
+                    "settingsBtn"->{settingsBack="title";screen="settings"}
+                    "codexBtn"->screen="codex"
+                    "unlockAllBtn"->store.practice=!store.practice
+                    else->if(id.startsWith("mode:")){val m=id.substringAfter(':');store.mode=GameMode.entries.firstOrNull{modeKey(it)==m}?:GameMode.CAMPAIGN}
+                }
+            })
+        }
+        maxScroll=max(0f,ph+24-H);return true
+    }
+    private fun measured(name:String):RectF{
+        val kind=if(wide)"l" else "p";val refW=if(wide)1280f else 390f;val refH=if(wide)720f else 844f
+        val q=art.layouts.getJSONObject(kind+store.lang).getJSONArray(name)
+        val x=q.getDouble(0).toFloat();val y=q.getDouble(1).toFloat();val w=q.getDouble(2).toFloat();val h=q.getDouble(3).toFloat()
+        val sx=W/refW;val top=if(y>refH*.70f)y+H-refH else y
+        return RectF(x*sx,top,(x+w)*sx,top+h)
+    }
+    private fun title(c:Canvas){backdrop(c,store.last/50);if(referenceTitle(c))return;
         backdrop(c,store.last/50);val bw=min(W-28,660f);val left=if(wide)max(24f,W*.06f)else 14f;val top=max(14f,(H-794)/2)-scroll;val x=left+20;val ww=bw-40;val cx=left+bw/2
         skin(c,7,RectF(left,top,left+bw,top+794));val col=theme("brass");val parch=theme("parch")
         poly(c,listOf(cx to top-8,cx+8 to top,cx to top+8,cx-8 to top),parch);poly(c,listOf(cx to top+786,cx+8 to top+794,cx to top+802,cx-8 to top+794),parch)
@@ -268,7 +301,7 @@ class AtlasView(context:Context):View(context){
     private fun posY(p:Vec)=boardY+p.y.toFloat()*tile
     private fun drawBoard(c:Canvas,g:Engine){
         val d=g.level
-        stageLeft=if(wide&&W>1050)W*.17f else 8f;stageRight=if(wide)W-198f else W-8f;stageTop=if(wide)84f else 102f;stageBottom=if(wide)H-101f else H-153f
+        val stage=measured("stage");stageLeft=stage.left;stageRight=stage.right;stageTop=stage.top;stageBottom=H-(if(wide)720f else 844f)+stage.bottom
         val fit=floor(min((stageRight-stageLeft-28)/d.w,(stageBottom-stageTop-28)/d.h)).coerceAtLeast(5f);tile=fit*zoom;val bw=d.w*tile;val bh=d.h*tile;val maxPanX=max(0f,(bw-(stageRight-stageLeft-18))/2+fit);val maxPanY=max(0f,(bh-(stageBottom-stageTop))/2+fit)
         panX=panX.coerceIn(-maxPanX,maxPanX);panY=panY.coerceIn(-maxPanY,maxPanY);boardX=(stageLeft+stageRight-bw)/2+panX;boardY=(stageTop+stageBottom-bh)/2+panY
         c.save();c.clipRect(stageLeft,stageTop,stageRight,stageBottom)
@@ -324,10 +357,10 @@ class AtlasView(context:Context):View(context){
         val g=e?:return;val d=g.level;backdrop(c,(d.number-1)/50);drawBoard(c,g);val parch=theme("parch");val brass=theme("brass")
         val header=if(wide)72f else 43f;line(c,8f,8f,8f,header,brass,1.7f);val titleX=if(wide)65f else 15f;if(wide)sprite(c,"logo",34f,35f,47f)
         text(c,(tr("chapter")+" "+((d.number-1)/50+1)+" · "+tr("level")+" "+d.number+"/1000").uppercase(),titleX,22f,11f,parch,false,true,if(wide)W*.30f else W-105);text(c,levelName(d),titleX,40f,if(wide)23f else 16f,parch,false,true,if(wide)W*.30f else W-105)
-        val sz=if(wide)46f else 37f;iconButton(c,"settings",RectF(W-2*sz-16,8f,W-sz-16,8f+sz)){settingsBack="pause";screen="settings"};iconButton(c,"pause",RectF(W-sz-8,8f,W-8,8f+sz)){screen="pause"}
-        val statX=if(wide)W*.34f else 8f;val statRight=if(wide)W-116f else W-8;val sw=(statRight-statX-12)/4;val sy=if(wide)9f else 50f;val sh=if(wide)57f else 46f
+        iconButton(c,"settings",measured("gameSettings")){settingsBack="pause";screen="settings"};iconButton(c,"pause",measured("pauseBtn")){screen="pause"}
+        val sy=measured("stat0").top
         val labels=listOf(tr("score"),tr("lives"),tr("objectives"),tr("time")+" · "+fmt(d.par.toDouble()))
-        for(i in 0..3){val x=statX+i*(sw+4);val r=RectF(x,sy,x+sw,sy+sh);skin(c,0,r);text(c,labels[i].uppercase(),r.centerX(),sy+16,if(wide)11f else 9.5f,parch,maxWidth=sw-6)
+        for(i in 0..3){val r=measured("stat"+i);val sw=r.width();skin(c,0,r);text(c,labels[i].uppercase(),r.centerX(),sy+16,if(wide)11f else 9.5f,parch,maxWidth=sw-6)
             when(i){0->text(c,g.score.toString(),r.centerX(),r.bottom-11,18f,parch,bold=true);1->{val n=if(g.mode==GameMode.SURVIVAL)1 else 3;for(j in 0 until n){val a=r.centerX()+(j-(n-1)*.5f)*18;val y=r.bottom-16;poly(c,listOf(a to y-8,a+8 to y,a to y+8,a-8 to y),if(j<g.lives)brass else theme("ink"));line(c,a-7,y,a,y-7,alpha(parch,200),1f);line(c,a,y-7,a+7,y,alpha(parch,200),1f)}};2->text(c,(d.cells("*o").size-g.targets.size).toString()+"/"+d.cells("*o").size,r.centerX(),r.bottom-11,18f,parch,bold=true);3->text(c,fmt(if(g.mode==GameMode.TRIAL)d.par-g.time else g.time),r.centerX(),r.bottom-11,18f,parch,bold=true)}
         }
         if(wide){if(W>1050){val r=RectF(8f,H*.36f,stageLeft-10,H*.65f);skin(c,9,r);sprite(c,"logo",r.centerX(),r.top+46,62f);text(c,tr("chapter")+" "+((d.number-1)/50+1),r.centerX(),r.top+95,12f,brass);text(c,art.realm((d.number-1)/50,store.lang),r.centerX(),r.top+121,18f,parch,bold=true,maxWidth=r.width()-16);text(c,tr(modeKey(g.mode)),r.centerX(),r.top+150,12f,parch)}
@@ -335,11 +368,11 @@ class AtlasView(context:Context):View(context){
             for((i,a)in listOf('*','o').withIndex()){val all=d.cells(a.toString()).size;if(all==0)continue;val z=r.top+80+i*54;sprite(c,if(a=='*')"star"else "prism",r.left+28,z,32f);val got=all-g.targets.count{d.tile(it)==a};text(c,"$got/$all",r.right-28,z+4,14f,parch);fill(c,theme("ink"),r.left+52,z+13,r.right-15,z+19);fill(c,brass,r.left+52,z+13,r.left+52+(r.width()-67)*got/all,z+19)}
         }else{val y=H-140;val all=d.cells("*").size;val prism=d.cells("o").size;val cx=W/2;val s=if(prism>0)cx-47 else cx-12;sprite(c,"star",s-7,y+2,22f);text(c,(all-g.targets.count{d.tile(it)=='*'}).toString()+"/"+all,s+22,y+6,11f,parch);if(prism>0){sprite(c,"prism",cx+35,y+2,22f);text(c,(prism-g.targets.count{d.tile(it)=='o'}).toString()+"/"+prism,cx+61,y+6,11f,parch)}}
         val guide=if(g.hintEnabled||barrierMode)hintText(g)else if(g.time<3.2)tr("guide")else "";if(guide.isNotEmpty()){val maxw=min(if(wide)420f else 210f,stageRight-stageLeft-12);val center=(stageLeft+stageRight)/2;val ht=if(guide.length>58)76f else 50f;val r=RectF(center-maxw/2,stageTop+7,center+maxw/2,stageTop+7+ht);skin(c,14,r);wrapped(c,guide,center,r.top+23,maxw-27,14f,parch)}
-        val cx=W/2;val y=if(wide)H-84 else H-122
-        if(wide){val widths=listOf(76f,75f,90f,85f,85f,75f,80f);var a=cx-(widths.sum()+48)/2;val names=listOf(tr("restart"),tr("aim"),tr("barrier")+" "+g.barriers.size+"/3",tr("left"),tr("right"),tr("stop"),tr("hint"));val artNames=listOf("redo","orb","ice","ccw","cw","water","prism")
-            for(i in widths.indices){val r=RectF(a,y,a+widths[i],y+72);relic(c,names[i],artNames[i],r,enabled=i !in 3..4||selectedMirror!=null,selected=(i==1&&!barrierMode||i==2&&barrierMode)){dockAction(i,g)};a+=widths[i]+8}
-        }else{val x=cx-94;relic(c,tr("restart"),"redo",RectF(x,y,x+48,y+54)){dockAction(0,g)};val seg=RectF(x+52,y,x+188,y+54);skin(c,2,seg);relic(c,tr("aim"),"orb",RectF(seg.left+3,y+3,seg.left+65,y+51),selected=!barrierMode){dockAction(1,g)};relic(c,tr("barrier")+" "+g.barriers.size+"/3","ice",RectF(seg.left+68,y+3,seg.right-3,y+51),selected=barrierMode){dockAction(2,g)}
-            val names=listOf(tr("left"),tr("right"),tr("stop"),tr("hint"));val artNames=listOf("ccw","cw","water","prism");val widths=listOf(61f,61f,51f,67f);var a=cx-(widths.sum()+12)/2;for(i in 0..3){relic(c,names[i],artNames[i],RectF(a,y+59,a+widths[i],y+113),enabled=i>=2||selectedMirror!=null){dockAction(i+3,g)};a+=widths[i]+4}}
+        val keys=listOf("restartGame","aimMode","barrierMode","rotL","rotR","stopBtn","hintBtn")
+        val names=listOf(tr("restart"),tr("aim"),tr("barrier")+" "+g.barriers.size+"/3",tr("left"),tr("right"),tr("stop"),tr("hint"))
+        val artNames=listOf("redo","orb","ice","ccw","cw","water","prism")
+        skin(c,2,measured(".seg"))
+        for(i in keys.indices)relic(c,names[i],artNames[i],measured(keys[i]),enabled=i !in 3..4||selectedMirror!=null,selected=(i==1&&!barrierMode||i==2&&barrierMode)){dockAction(i,g)}
         if(g.won||g.lost){if(!savedResult){savedResult=true;if(g.won)store.win(g);screen="result"}}
     }
     private fun dockAction(i:Int,g:Engine){when(i){0->start(g.level.number-1);1->barrierMode=false;2->barrierMode=true;3->selectedMirror?.let{g.rotate(it,-45)};4->selectedMirror?.let{g.rotate(it,45)};5->g.brake();6->{barrierMode=false;if(g.hintEnabled)g.hideHint()else g.requestHint()}}}

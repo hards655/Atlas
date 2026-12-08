@@ -14,19 +14,23 @@ data class Vec(val x:Double,val y:Double) {
 }
 fun Cell.center()=Vec(x+.5,y+.5)
 private val DIR=listOf(Cell(1,0),Cell(-1,0),Cell(0,1),Cell(0,-1))
-data class Guard(val a:Cell,val b:Cell,val speed:Double,val rest:Double=.65,val offset:Double=0.0) {
+data class Guard(val a:Cell,val b:Cell,val speed:Double,val rest:Double=.65,val offset:Double=0.0,val waypoints:List<Vec> = listOf(a.center(),b.center()),val loop:Boolean=false) {
+    private val points=if(loop)waypoints+waypoints.first() else waypoints
+    private val lengths=points.zipWithNext{u,v->u.distance(v)}
+    private val total=lengths.sum()
     fun at(t:Double):Vec {
-        val travel=a.center().distance(b.center())/speed
-        if(travel<=0)return a.center()
-        val cycle=2*(travel+rest)
+        if(total<=0)return points.first()
+        val travel=total/speed;val cycle=if(loop)travel+rest else 2*(travel+rest)
         val phase=(t+offset)%cycle
-        val f=when {phase<travel->phase/travel;phase<travel+rest->1.0;phase<2*travel+rest->1-(phase-travel-rest)/travel;else->0.0}
-        return Vec(a.x+.5+(b.x-a.x)*f,a.y+.5+(b.y-a.y)*f)
+        var distance=if(loop)min(phase,travel)*speed else when{phase<travel->phase*speed;phase<travel+rest->total;phase<2*travel+rest->total-(phase-travel-rest)*speed;else->0.0}
+        for(k in lengths.indices){val n=lengths[k];if(distance<=n+1e-8||k==lengths.lastIndex){val f=if(n>0)(distance/n).coerceIn(0.0,1.0)else 0.0;val u=points[k];val v=points[k+1];return Vec(u.x+(v.x-u.x)*f,u.y+(v.y-u.y)*f)};distance-=n}
+        return points.last()
     }
-    fun cells():List<Cell> {
-        val n=max(abs(a.x-b.x),abs(a.y-b.y)).coerceAtLeast(1)
-        return (0..n).map{Cell((a.x+(b.x-a.x)*it.toDouble()/n).roundToInt(),(a.y+(b.y-a.y)*it.toDouble()/n).roundToInt())}
-    }
+    fun cells():List<Cell> = points.zipWithNext{u,v->
+        val n=max(abs(v.x-u.x),abs(v.y-u.y)).roundToInt().coerceAtLeast(1)
+        (0..n).map{Cell((u.x+(v.x-u.x)*it/n-.5).roundToInt(),(u.y+(v.y-u.y)*it/n-.5).roundToInt())}
+    }.flatten().distinct()
+
 }
 data class Level(val number:Int,val rows:List<String>,val family:String,val par:Int,val guards:List<Guard> = emptyList(),val laserPeriod:Double=3.2,val depth:Int=0,val gates:Int=0,val rooms:Int=0) {
     val w=rows.maxOf{it.length};val h=rows.size
@@ -34,6 +38,22 @@ data class Level(val number:Int,val rows:List<String>,val family:String,val par:
     private val cellCache=mutableMapOf<String,List<Cell>>()
     fun cells(chars:String):List<Cell> = cellCache.getOrPut(chars){rows.flatMapIndexed{y,row->row.mapIndexedNotNull{x,c->if(c in chars)Cell(x,y) else null}}}
     val spawn get()=cells("S").single()
+}
+object ReferenceCampaign {
+    fun read(text:String,progress:(Int)->Unit={}):List<Level>{
+        val levels=text.lineSequence().filter{it.isNotEmpty()}.map{line->
+            val a=line.split('\t',limit=9)
+            check(a.size==9){"Bad campaign row"}
+            val guards=if(a[8].isBlank())emptyList()else a[8].split('|').map{row->
+                val v=row.split(';');val pts=v[4].split(':').map{p->val xy=p.split(',');Vec(xy[0].toDouble()+.5,xy[1].toDouble()+.5)}
+                val first=pts.first();val last=pts.last()
+                Guard(Cell(floor(first.x).toInt(),floor(first.y).toInt()),Cell(floor(last.x).toInt(),floor(last.y).toInt()),v[0].toDouble(),v[1].toDouble(),v[2].toDouble(),pts,v[3]=="1")
+            }
+            Level(a[0].toInt(),a[7].split("/~"),a[1],a[2].toInt(),guards,a[3].toDouble(),a[5].toInt(),a[6].toInt(),a[4].toInt()).also{progress(it.number)}
+        }.toList()
+        check(levels.size==1000&&levels.withIndex().all{it.value.number==it.index+1}&&levels.map{it.rows.joinToString("\n")}.toSet().size==1000)
+        return levels
+    }
 }
 enum class GameMode { CAMPAIGN, TRIAL, SURVIVAL, ZEN, DARKNESS }
 object AtlasGenerator {
@@ -278,7 +298,7 @@ class Engine(val level:Level,val mode:GameMode=GameMode.CAMPAIGN) {
         if(mode==GameMode.DARKNESS){for(dy in -4..4)for(dx in -4..4)if(dx*dx+dy*dy<=16)explored.add(cell+Cell(dx,dy))}
         if((wasMoving&&!moving)||picked.isNotEmpty()||k.isNotEmpty())refreshHint()
     }
-    fun stars()=if(!won)0 else if(lives==(if(mode==GameMode.SURVIVAL)1 else 3)&&time<=level.par)3 else if(lives>=2||time<=level.par)2 else 1
+    fun stars()=if(!won)0 else if(lives==(if(mode==GameMode.SURVIVAL)1 else 3)&&time<=level.par)3 else if(lives>=max(1,(if(mode==GameMode.SURVIVAL)1 else 3)-1)||time<=level.par)2 else 1
     private fun walk(p:Cell)=!solid(p)&&p !in barriers&&(mode==GameMode.ZEN||level.tile(p)!='X')&&p !in broken
     private fun timed(p:Cell)=mode!=GameMode.ZEN&&(p in lasers||p in guardCells||level.tile(p)=='P'||level.tile(p)=='B')
     private fun edges(start:Cell,allowTimed:Boolean):List<Move>{

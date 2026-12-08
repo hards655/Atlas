@@ -6,7 +6,7 @@ import java.io.File
 
 class NativeCampaignTest {
     @Test fun allThousandLevels() {
-        val levels=AtlasGenerator.campaign()
+        val levels=ReferenceCampaign.read(File("build/generated/nativeAssets/reference-campaign.tsv").readText())
         assertEquals(1000,levels.map{it.rows.joinToString("\n")}.toSet().size)
         val counts=IntArray(5);val fails=mutableListOf<String>();var won=0
         for((i,d) in levels.withIndex()){
