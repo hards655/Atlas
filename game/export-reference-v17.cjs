@@ -72,24 +72,6 @@ const dest=path.resolve(__dirname,'../app/build/generated/nativeAssets'),source=
  }
  }
  fs.writeFileSync(path.join(dest,'reference-layouts.json'),JSON.stringify(layouts));
- // Use the actual rendered title panel, not an approximation. Exact initial state for each language/theme.
- // Crop only the panel, with the original background composited beneath it; native controls use measured hit rectangles.
- await page.setViewportSize({width:390,height:1050});
- const title={};
- for(let ch=0;ch<20;ch++)for(const [li,language] of ['en','uk','ru','zh'].entries()){
-  const data=await page.evaluate(({ch,language})=>{
-   lang=language;save.lang=language;save.last=ch*50;save.mode='campaign';save.unlockAll=false;save.sound=true;save.music=true;save.best=Array(1000).fill(null);applyLanguage();closeCard();show('title');
-   // Match original CSS width and panel height; no artificial fixed-size UI.
-   const panel=document.querySelector('.titlePanel'),pr=panel.getBoundingClientRect();
-   const controls=[...panel.querySelectorAll('button')].filter(e=>!e.hidden&&e.getBoundingClientRect().width).map(e=>{const r=e.getBoundingClientRect();return {id:e.id||'mode:'+e.dataset.mode,rect:[r.x-pr.x,r.y-pr.y,r.width,r.height]}});
-   return {w:pr.width,h:pr.height,controls};
-  },{ch,language});
-  await page.waitForTimeout(35);
-  const name='ref-title-'+ch+'-'+li;
-  await page.locator('.titlePanel').screenshot({path:path.join(dest,name+'.png'),animations:'disabled'});
-  title[name]=data;
- }
- fs.writeFileSync(path.join(dest,'reference-title.json'),JSON.stringify(title));
  // Independent visual reference screenshots (not packaged as fake gameplay).
  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>{lang='en';save.lang='en';save.last=0;save.mode='campaign';save.unlockAll=false;applyLanguage();show('title')});
  fs.mkdirSync('dist/reference',{recursive:true});await page.screenshot({path:'dist/reference/title-390x844.png',animations:'disabled'});

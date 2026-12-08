@@ -25,6 +25,7 @@ class AtlasView(context:Context):View(context){
     private var zoom=1f;private var panX=0f;private var panY=0f
     private var dragX=0f;private var dragY=0f;private var downX=0f;private var downY=0f;private var dragged=false
     private var boardBitmap:Bitmap?=null
+    private var darknessFog:DarknessFog?=null
     private var lastTrail=0.0;private var trail=ArrayDeque<Triple<Vec,Double,Boolean>>()
     private var lastEvent="";private var eventAt=0.0
     private data class Hit(val r:RectF,val action:()->Unit)
@@ -220,32 +221,6 @@ class AtlasView(context:Context):View(context){
         text(c,if(progress>=85)l("Opening chambers","Відкриваємо зали","Открываем залы","打开殿堂")+" · "+loadingCount+"/1000" else l("Preparing light & textures","Готуємо текстури","Готовим текстуры","准备光影与纹理"),cx,y+29,12f)
         text(c,"$progress%",cx,y+59,22f,blue,bold=true)
     }
-    private fun referenceTitle(c:Canvas):Boolean{
-        // Actual rendered title art in the initial state; all hit zones are original DOM measurements.
-        // Dynamic progression or modified settings use the live native title renderer below.
-        if(wide||store.mode!=GameMode.CAMPAIGN||!store.sound||!store.music||store.practice||store.totalStars()!=0)return false
-        val ch=store.last/50;val name="ref-title-"+ch+"-"+store.lang
-        val meta=art.titleLayouts.optJSONObject(name)?:return false
-        val b=art.atlas(name);val panelW=meta.getDouble("w").toFloat();val panelH=meta.getDouble("h").toFloat()
-        val k=min(1f,(W-28)/panelW);val pw=panelW*k;val ph=panelH*k;val x=(W-pw)/2;val y=max(12f,(H-ph)/2)-scroll
-        tex(c,b,Rect(0,0,b.width,b.height),RectF(x,y,x+pw,y+ph))
-        val controls=meta.getJSONArray("controls")
-        for(i in 0 until controls.length()){val o=controls.getJSONObject(i);val r=o.getJSONArray("rect");val a=r.getDouble(0).toFloat()*k;val z=r.getDouble(1).toFloat()*k;val w=r.getDouble(2).toFloat()*k;val h=r.getDouble(3).toFloat()*k;val id=o.getString("id")
-            hits.add(Hit(RectF(x+a,y+z,x+a+w,y+z+h)){
-                when(id){
-                    "playBtn"->start(min(store.last,store.unlocked))
-                    "mapBtn"->{page=store.last/50;screen="atlas"}
-                    "titleSound"->store.sound=!store.sound
-                    "titleMusic"->{store.music=!store.music;if(store.music)audio.resume()else audio.pause()}
-                    "settingsBtn"->{settingsBack="title";screen="settings"}
-                    "codexBtn"->screen="codex"
-                    "unlockAllBtn"->store.practice=!store.practice
-                    else->if(id.startsWith("mode:")){val m=id.substringAfter(':');store.mode=GameMode.entries.firstOrNull{modeKey(it)==m}?:GameMode.CAMPAIGN}
-                }
-            })
-        }
-        maxScroll=max(0f,ph+24-H);return true
-    }
     private fun measured(name:String):RectF{
         val kind=if(wide)"l" else "p";val refW=if(wide)1280f else 390f;val refH=if(wide)720f else 844f
         val q=art.layouts.getJSONObject(kind+store.lang).getJSONArray(name)
@@ -314,7 +289,7 @@ class AtlasView(context:Context):View(context){
         val i=if(store.practice)index else min(index,store.unlocked)
         e=Engine(levels[i],store.mode);store.last=i;page=i/50;screen="intro";barrierMode=false;savedResult=false
         zoom=1f;panX=0f;panY=0f;selectedMirror=null;trail.clear();lastTrail=0.0;accumulator=0.0;previous=0;lastEvent="";eventAt=0.0
-        boardBitmap?.recycle();boardBitmap=null
+        boardBitmap?.recycle();boardBitmap=null;darknessFog?.dispose();darknessFog=null
     }
     private fun guide(d:Level):String=when(d.family){
         "mirror"->l("Rotate the mirror to align with the corridor. Aim at the cell beyond it.","Поверніть дзеркало вздовж коридору й цільтесь за нього.","Поверните зеркало вдоль коридора и цельтесь в клетку за ним.","旋转镜子使其沿通道，瞄准镜子后的格子。")
@@ -372,7 +347,9 @@ class AtlasView(context:Context):View(context){
         var last:Triple<Vec,Double,Boolean>?=null
         for(tr in trail){last?.let{a->if(a.first.distance(tr.first)<1.8){val f=((tr.second+2.4-g.time)/2.4).coerceIn(0.0,1.0).toFloat();val col=if(tr.third)blue else brass;line(c,posX(a.first),posY(a.first),posX(tr.first),posY(tr.first),alpha(col,(150*f).toInt()),tile*(.025f+.045f*f));line(c,posX(a.first),posY(a.first),posX(tr.first),posY(tr.first),alpha(cream,(60*f).toInt()),tile*.015f)}};last=tr}
         if(g.mode==GameMode.DARKNESS){
-            for(y in 0 until d.h)for(x in 0 until d.w){val p=Cell(x,y);val dist=p.center().distance(g.position);val dark=if(dist<=4.0)0 else if(p in g.explored)185 else 252;if(dark>0)fill(c,Color.argb(dark,3,7,16),boardX+x*tile,boardY+y*tile,boardX+(x+1)*tile,boardY+(y+1)*tile)}
+            val fog=darknessFog?:DarknessFog(d.w,d.h).also{darknessFog=it}
+            fog.update(g.position.x,g.position.y)
+            fog.draw(c,RectF(boardX,boardY,boardX+d.w*tile,boardY+d.h*tile),px,py,tile,if(g.charge>0)blue else brass,!g.lost)
         }
         if(!g.lost){objectArt(c,if(g.charge>0)4 else 3,px,py,0f,if(g.inv>0&&sin(t*14)<0)130 else 255);if(g.charge>0){paint.style=Paint.Style.STROKE;paint.strokeWidth=tile*.035f;paint.color=blue;paint.pathEffect=DashPathEffect(floatArrayOf(tile*.1f,tile*.07f),(t*tile*.4).toFloat());c.drawCircle(px,py,tile*.33f,paint);paint.pathEffect=null;paint.style=Paint.Style.FILL}}
         c.restore()

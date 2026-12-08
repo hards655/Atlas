@@ -3,3 +3,6 @@ This branch copies all 1000 exact v14 HTML maps, original chapter art and refere
 
 ## v18 Android interface update
 The startup screen uses the exact same verified original orb and charge-portal frames as the live game. The loader runs only during actual preparation. Atlas tiles are 60 logical pixels high in portrait (5 columns) and 65 in landscape (10 columns); the main menu is compact and uses live native controls for all settings states. No campaign, physics or integrity-check changes. Test APK is signed with a temporary CI key.
+
+## v19
+Removed unused v17 baked title panels and redundant tile atlases. Pixel-exact lossless WebP packing of remaining atlases with decoded RGBA equality check. Darkness uses the original 32px/cell radial fog, explored-area memory and separate alpha compositing buffer. No changes to level maps or physics.
